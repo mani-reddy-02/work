@@ -19,8 +19,8 @@ android {
     applicationId = "in.mediquee.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0.0"
+    versionCode = 5
+    versionName = "1.0.4"
 
     manifestPlaceholders["fileProviderAuthority"] = "in.mediquee.app.fileprovider"
   }
@@ -38,8 +38,8 @@ android {
 
   buildTypes {
     release {
-      isMinifyEnabled = true
-      isShrinkResources = true
+      isMinifyEnabled = false
+      isShrinkResources = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       if (keystorePropertiesFile.exists()) {
         signingConfig = signingConfigs.getByName("release")

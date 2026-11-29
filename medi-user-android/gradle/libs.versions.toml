@@ -1,7 +1,7 @@
 [versions]
 androidGradlePlugin = "9.0.1"
-androidxCore = "1.18.0"
-androidBrowserHelper = "2.8.0"
+androidxCore = "1.15.0"
+androidBrowserHelper = "2.6.2"
 junit = "4.13.2"
 
 [libraries]
