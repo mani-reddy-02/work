@@ -1,9 +1,10 @@
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useCallback, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './lib/auth';
 import { PreferencesProvider } from './lib/PreferencesContext';
 import Translator from './components/Translator';
 import Layout from './components/Layout';
+import SplashScreen from './components/SplashScreen';
 import { scrollToTop } from './utils/scroll';
 
 import Home from './pages/Home';
@@ -93,8 +94,12 @@ const ScrollToTop = () => {
 };
 
 function App() {
+  const [showSplash, setShowSplash] = useState(true);
+  const handleSplashComplete = useCallback(() => setShowSplash(false), []);
+
   return (
     <PreferencesProvider>
+      {showSplash && <SplashScreen onComplete={handleSplashComplete} />}
       <Translator />
       <BrowserRouter>
         <ScrollToTop />
