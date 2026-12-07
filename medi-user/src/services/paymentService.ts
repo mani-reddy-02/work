@@ -64,11 +64,7 @@ export interface InitiatePaymentOptions {
 export const PENDING_PAYU_STORAGE_KEY = 'mediquee_pending_payu';
 
 const getAuthHeaders = (): Record<string, string> => {
-  const token =
-    localStorage.getItem('mediquee_token') ||
-    localStorage.getItem('token') ||
-    localStorage.getItem('auth_token') ||
-    sessionStorage.getItem('token');
+  const token = localStorage.getItem('mediquee_token');
   return {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),

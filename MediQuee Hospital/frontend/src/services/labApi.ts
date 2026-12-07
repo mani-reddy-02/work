@@ -1,7 +1,8 @@
 import { API_BASE_URL as API_BASE } from './apiConfig';
+import { getHospitalToken } from '../lib/tokenStorage';
 
 function getAuthToken(): string {
-  return localStorage.getItem('mediquee_token') || localStorage.getItem('token') || '';
+  return getHospitalToken() || '';
 }
 
 function getAuthHeaders(): Record<string, string> {

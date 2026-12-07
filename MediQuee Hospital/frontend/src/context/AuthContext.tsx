@@ -12,6 +12,12 @@
 
 import { createContext, useContext, useState, useEffect, type ReactNode } from "react";
 import { authApi, normalizeRole } from "../services/authApi";
+import {
+  clearHospitalToken,
+  getHospitalToken,
+  isHospitalPortalRole,
+  setHospitalToken,
+} from "../lib/tokenStorage";
 
 export type Role = 'admin' | 'doctor' | 'nurse' | 'receptionist' | 'lab';
 
@@ -115,14 +121,14 @@ if (import.meta.env.DEV) {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [role, setRole] = useState<Role | null>(null);
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('mediquee_token'));
+  const [token, setToken] = useState<string | null>(() => getHospitalToken());
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   // Validate token on mount
   useEffect(() => {
     const validateToken = async () => {
-      const storedToken = localStorage.getItem('mediquee_token');
+      const storedToken = getHospitalToken();
       if (!storedToken) {
         setIsLoading(false);
         return;
@@ -130,6 +136,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       try {
         const fetchedUser = await authApi.getMe(storedToken);
+        if (!isHospitalPortalRole(fetchedUser?.role)) {
+          throw new Error("Unauthorized role for Hospital portal");
+        }
         setToken(storedToken);
         // The backend determines the authoritative role
         const backendRole = normalizeRole(fetchedUser.role);
@@ -151,7 +160,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsAuthenticated(true);
     setRole(newRole);
     setToken(newToken);
-    localStorage.setItem('mediquee_token', newToken);
+    setHospitalToken(newToken);
     
     // Fetch user details proactively to avoid waiting for reload
     authApi.getMe(newToken).then(u => setUser(u)).catch(console.error);
@@ -162,7 +171,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setRole(null);
     setToken(null);
     setUser(null);
-    localStorage.removeItem('mediquee_token');
+    clearHospitalToken();
   };
 
   const updateUser = (updated: Partial<User>) => {
@@ -170,10 +179,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const refreshUser = async () => {
-    const storedToken = localStorage.getItem('mediquee_token');
+    const storedToken = getHospitalToken();
     if (storedToken) {
       try {
         const fetched = await authApi.getMe(storedToken);
+        if (!isHospitalPortalRole(fetched?.role)) {
+          logout();
+          return;
+        }
         setUser(fetched);
       } catch (err) {
         console.error("Failed to refresh user:", err);

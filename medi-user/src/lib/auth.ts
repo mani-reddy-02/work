@@ -42,6 +42,10 @@ const verifySession = async () => {
     if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
       const data = await res.json();
       if (data.success && data.data) {
+        const userRole = (data.data.role || '').toUpperCase();
+        if (userRole && userRole !== 'PATIENT') {
+          throw new Error('Unauthorized role for Patient portal');
+        }
         currentUser = data.data;
         isGlobalLoggedIn = true;
         localStorage.setItem('mediquee_is_logged_in', 'true');
@@ -134,6 +138,14 @@ export const useAuth = () => {
           return {
             success: false,
             error: json.error?.message || 'Invalid email/mobile or password.',
+          };
+        }
+
+        const userRole = (json.data?.user?.role || json.data?.role || '').toUpperCase();
+        if (userRole && userRole !== 'PATIENT') {
+          return {
+            success: false,
+            error: 'This account belongs to Hospital or Admin staff. Please sign in on the Hospital or Admin portal.',
           };
         }
 

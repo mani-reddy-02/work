@@ -3,6 +3,7 @@
 // ----------------------------------------------------------------------------
 
 import { API_URL } from './apiConfig';
+import { getHospitalToken } from '../lib/tokenStorage';
 
 export interface HospitalVerificationDoc {
   id: string;
@@ -84,7 +85,7 @@ export interface HospitalProfileResponse {
 
 
 function getAuthHeaders(): Record<string, string> {
-  const token = localStorage.getItem('mediquee_token');
+  const token = getHospitalToken();
   return {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),

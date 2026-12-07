@@ -4,7 +4,7 @@ import {
 
   Hospital, Stethoscope, Shield, Home as HomeIcon, 
 
-  TestTube, Activity, Plus, Minus, Bot, 
+  TestTube, Activity, Plus, Minus, Bot, Sparkles,
 
   ChevronRight, CheckCircle2
 
@@ -1000,6 +1000,36 @@ const Home = () => {
         </div>
 
       </div>
+
+      {/* Desktop-only floating MediAI chat button (homepage only) */}
+      <Link
+        to="/ai"
+        aria-label="Chat with MediAI Assistant"
+        title="Chat with MediAI Assistant"
+        className="hidden md:flex group fixed bottom-6 right-6 z-40 items-center gap-2.5 focus:outline-none"
+      >
+        {/* Hover label pill */}
+        <span className="pointer-events-none opacity-0 translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-200 bg-white/95 backdrop-blur-md text-[#172B4D] text-xs font-bold px-3.5 py-2 rounded-full shadow-[0_8px_24px_rgba(15,23,42,0.12)] border border-blue-100 whitespace-nowrap flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5 text-[#1769E0]" />
+          <span>Ask MediAI</span>
+        </span>
+
+        {/* Compact round AI orb */}
+        <span className="relative flex items-center justify-center w-13 h-13 rounded-full">
+          {/* Soft ambient halo */}
+          <span className="absolute inset-0 rounded-full bg-gradient-to-tr from-[#1769E0] to-[#06B6D4] opacity-35 blur-md group-hover:opacity-55 transition-opacity duration-300" />
+          {/* Main glossy sphere */}
+          <span className="relative flex items-center justify-center w-13 h-13 rounded-full bg-gradient-to-tr from-[#1769E0] via-[#2563EB] to-[#0EA5E9] border-2 border-white shadow-[0_10px_24px_-4px_rgba(23,105,224,0.55)] group-hover:scale-105 group-hover:-translate-y-0.5 group-active:scale-95 transition-all duration-200 overflow-hidden">
+            {/* Top glass sheen */}
+            <span className="absolute inset-x-1.5 top-0.5 h-4 rounded-full bg-white/25 blur-[1px] pointer-events-none" />
+            <Bot className="w-6 h-6 text-white relative z-10 drop-shadow-xs" />
+          </span>
+          {/* Subtle live AI sparkle badge */}
+          <span className="absolute -top-0.5 -right-0.5 w-4.5 h-4.5 rounded-full bg-white shadow-sm border border-blue-100 flex items-center justify-center z-20">
+            <Sparkles className="w-2.5 h-2.5 text-[#1769E0]" />
+          </span>
+        </span>
+      </Link>
 
     </>
 

@@ -3,6 +3,7 @@
 // ----------------------------------------------------------------------------
 
 import { API_URL } from './apiConfig';
+import { getHospitalToken } from '../lib/tokenStorage';
 
 export interface AppNotification {
   id: string;
@@ -18,7 +19,7 @@ export interface AppNotification {
 
 
 function getAuthHeaders(): Record<string, string> {
-  const token = localStorage.getItem('mediquee_token');
+  const token = getHospitalToken();
   return {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -205,7 +206,7 @@ export const notificationApi = {
     onMessage: (notification: AppNotification) => void,
     onHandshake?: (data: { unreadCount: number }) => void
   ): () => void {
-    const token = localStorage.getItem('mediquee_token');
+    const token = getHospitalToken();
     if (!token) return () => {};
 
     const eventSource = new EventSource(`${API_URL}/api/v1/notifications/stream?token=${encodeURIComponent(token)}`);

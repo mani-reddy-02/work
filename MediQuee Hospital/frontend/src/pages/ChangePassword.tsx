@@ -5,6 +5,7 @@ import { useToast } from "../context/ToastContext";
 import { useTranslation } from "react-i18next";
 
 import { API_URL } from "../services/apiConfig";
+import { getHospitalToken } from "../lib/tokenStorage";
 
 export function ChangePassword() {
   const { t } = useTranslation();
@@ -33,7 +34,7 @@ export function ChangePassword() {
 
     try {
       setIsLoading(true);
-      const token = localStorage.getItem('mediquee_token') || localStorage.getItem('token');
+      const token = getHospitalToken();
       const res = await fetch(`${API_URL}/api/v1/users/change-password`, {
         method: "POST",
         headers: {

@@ -11,6 +11,7 @@ export type Session = {
 };
 
 import { API_BASE_URL } from './apiConfig';
+import { isHospitalPortalRole } from '../lib/tokenStorage';
 
 export function normalizeRole(backendRole: string): Role {
   const role = (backendRole || '').toUpperCase();
@@ -95,6 +96,10 @@ export const authApi = {
     const data = await response.json();
     if (!response.ok || !data.success) {
       throw new Error(data.error?.message || 'Login failed');
+    }
+
+    if (!isHospitalPortalRole(data.data?.role)) {
+      throw new Error('This account cannot access the Hospital portal. Please sign in with a Hospital or Lab staff account.');
     }
 
     return {

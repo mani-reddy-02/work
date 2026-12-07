@@ -1,4 +1,5 @@
 import { API_URL } from './apiConfig';
+import { getHospitalToken } from '../lib/tokenStorage';
 
 export interface DashboardAppointment {
   id: string;
@@ -45,7 +46,7 @@ export interface DashboardOverview {
 
 
 function getAuthHeaders(): Record<string, string> {
-  const token = localStorage.getItem('mediquee_token');
+  const token = getHospitalToken();
   return {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),

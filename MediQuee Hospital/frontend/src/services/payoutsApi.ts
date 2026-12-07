@@ -1,12 +1,13 @@
 import { dashboardApi, type RevenueAnalyticsResponse, type ServicePayout, type PayoutByService, type PayoutSummary, type PayoutTrendItem, type PayoutTransaction } from './dashboardApi';
 import { API_URL } from './apiConfig';
+import { getHospitalToken } from '../lib/tokenStorage';
 
 export type { ServicePayout, PayoutByService, PayoutSummary, PayoutTrendItem, PayoutTransaction };
 export type PayoutsResponse = RevenueAnalyticsResponse;
 
 
 function getAuthHeaders(): Record<string, string> {
-  const token = localStorage.getItem('mediquee_token');
+  const token = getHospitalToken();
   return {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),

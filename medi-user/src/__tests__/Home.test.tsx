@@ -75,5 +75,13 @@ describe('Home Component', () => {
     expect(screen.queryByText(answerText)).not.toBeInTheDocument();
   });
 
+  test('renders desktop-only floating AI button on home page linking to /ai', () => {
+    renderHome();
+    const aiButton = screen.getByRole('link', { name: /Chat with MediAI Assistant/i });
+    expect(aiButton).toHaveAttribute('href', '/ai');
+    expect(aiButton).toHaveClass('hidden', 'md:flex', 'fixed', 'bottom-6', 'right-6');
+    expect(aiButton.querySelector('.rounded-full')).toBeInTheDocument();
+  });
+
 
 });

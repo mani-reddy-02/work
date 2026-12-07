@@ -1,4 +1,5 @@
 import { API_URL } from './apiConfig';
+import { getHospitalToken } from '../lib/tokenStorage';
 import type { DoctorStatusSummary } from './doctorApi';
 export type { DoctorStatusSummary };
 
@@ -75,7 +76,7 @@ export interface BookAppointmentRequest {
 
 
 function getAuthHeaders(): Record<string, string> {
-  const token = localStorage.getItem('mediquee_token');
+  const token = getHospitalToken();
   return {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),

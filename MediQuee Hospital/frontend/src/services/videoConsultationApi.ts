@@ -1,4 +1,5 @@
 import { API_BASE_URL } from './apiConfig';
+import { getHospitalToken } from '../lib/tokenStorage';
 
 export interface VideoTokenResponse {
   token: string;
@@ -55,7 +56,7 @@ export interface VideoStatusResponse {
 }
 
 function getAuthHeaders(): Record<string, string> {
-  const token = localStorage.getItem('token') || localStorage.getItem('mediquee_token');
+  const token = getHospitalToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };

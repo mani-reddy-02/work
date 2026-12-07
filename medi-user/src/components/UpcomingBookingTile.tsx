@@ -27,7 +27,7 @@ const UpcomingBookingTile = ({ onLoad }: UpcomingBookingTileProps) => {
   useEffect(() => {
     const fetchUpcomingBooking = async () => {
       try {
-        const token = localStorage.getItem('token');
+        const token = localStorage.getItem('mediquee_token');
         if (!token) {
           setLoading(false);
           return;

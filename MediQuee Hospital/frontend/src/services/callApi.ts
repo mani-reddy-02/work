@@ -1,4 +1,5 @@
 import { API_BASE_URL } from './apiConfig';
+import { getHospitalToken } from '../lib/tokenStorage';
 
 export interface InitiateCallResponse {
   success: boolean;
@@ -33,7 +34,7 @@ export async function initiatePatientCall(
   bookingId: string,
   bookingType: string = 'OP'
 ): Promise<InitiateCallResponse> {
-  const token = localStorage.getItem('mediquee_token');
+  const token = getHospitalToken();
   if (!token) {
     throw new Error('Authentication required. Please log in to initiate calls.');
   }
@@ -63,7 +64,7 @@ export async function initiatePatientCall(
  * Polls call session status by CallSid
  */
 export async function getCallStatus(callSid: string): Promise<CallStatusResponse> {
-  const token = localStorage.getItem('mediquee_token');
+  const token = getHospitalToken();
   const response = await fetch(`${API_BASE_URL}/exotel/status/${callSid}`, {
     headers: {
       Authorization: `Bearer ${token}`,
@@ -87,7 +88,7 @@ export async function registerCallIntent(
   bookingId: string,
   bookingType: string = 'OP'
 ): Promise<{ success: boolean; virtualNumber: string; dialNumber?: string }> {
-  const token = localStorage.getItem('mediquee_token');
+  const token = getHospitalToken();
   if (!token) return { success: false, virtualNumber: '080-472-90980', dialNumber: '08047290980' };
 
   try {
