@@ -31,6 +31,7 @@ const HelpSupport = lazy(() => import('./pages/HelpSupport'));
 const MyBookings = lazy(() => import('./pages/MyBookings'));
 const BookingDetails = lazy(() => import('./pages/BookingDetails'));
 const VideoConsultationPage = lazy(() => import('./pages/VideoConsultationPage'));
+const PaymentStatus = lazy(() => import('./pages/PaymentStatus'));
 const Reports = lazy(() => import('./pages/Reports'));
 const Profile = lazy(() => import('./pages/Profile'));
 const Notifications = lazy(() => import('./pages/Notifications'));
@@ -130,6 +131,7 @@ function App() {
               <Route path="ambulance" element={<Navigate to="/" replace />} />
               <Route path="medicines" element={<Medicines />} />
               <Route path="help" element={<HelpSupport />} />
+              <Route path="payment/status" element={<PaymentStatus />} />
               {/* Public Payment Gateway Compliance & Legal Routes */}
               <Route path="pricing" element={<Pricing />} />
               <Route path="contact" element={<ContactUs />} />

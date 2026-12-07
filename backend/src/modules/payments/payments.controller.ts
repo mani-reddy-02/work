@@ -1,11 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
-import { PaymentsService, ServiceType } from './payments.service';
+import { PaymentsService, PaymentGatewayType, ServiceType } from './payments.service';
 import { env } from '../../config/env';
 import { isRazorpayConfigured } from './razorpay.client';
+import { isPayuConfigured } from './payu.client';
 
 export const createPaymentOrder = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { serviceType, bookingId, notes } = req.body;
+    const { serviceType, bookingId, notes, gateway, frontendOrigin, customer } = req.body;
 
     if (!serviceType || !bookingId) {
       return res.status(400).json({
@@ -36,12 +37,20 @@ export const createPaymentOrder = async (req: Request, res: Response, next: Next
       });
     }
 
+    const host = req.get('host');
+    const callbackBaseUrl = host ? `${req.protocol}://${host}` : undefined;
+    const requestedOrigin = frontendOrigin || (req.headers.origin as string | undefined);
+
     const orderData = await PaymentsService.createOrder({
       serviceType,
       bookingId,
       userId: req.user.id,
       userRole: req.user.role,
       userHospitalId: req.user.hospitalId,
+      gateway: gateway as PaymentGatewayType | undefined,
+      callbackBaseUrl,
+      frontendOrigin: requestedOrigin,
+      customer,
       notes
     });
 
@@ -119,14 +128,95 @@ export const handleRazorpayWebhook = async (req: Request, res: Response, next: N
 };
 
 export const getPaymentConfig = async (req: Request, res: Response) => {
+  const activeGateway = PaymentsService.getActiveGateway();
+  const payuConfigured = isPayuConfigured();
+  const razorpayConfigured = isRazorpayConfigured();
+
   return res.status(200).json({
     success: true,
     data: {
-      keyId: env.RAZORPAY_KEY_ID || '',
-      isConfigured: isRazorpayConfigured(),
+      gateway: activeGateway,
+      isConfigured: activeGateway !== 'none',
+      keyId: activeGateway === 'payu'
+        ? (env.PAYU_MERCHANT_KEY || process.env.PAYU_MERCHANT_KEY || '')
+        : (env.RAZORPAY_KEY_ID || ''),
+      payu: {
+        isConfigured: payuConfigured,
+        env: (env.PAYU_ENV || process.env.PAYU_ENV || 'test').toLowerCase() === 'live' ? 'live' : 'test',
+        merchantKey: payuConfigured ? (env.PAYU_MERCHANT_KEY || process.env.PAYU_MERCHANT_KEY || '') : '',
+      },
+      razorpay: {
+        isConfigured: razorpayConfigured,
+      },
       currency: 'INR'
     }
   });
+};
+
+export const handlePayuCallback = async (req: Request, res: Response) => {
+  try {
+    const payload = Object.keys(req.body || {}).length > 0 ? req.body : req.query;
+    const result = await PaymentsService.processPayuCallback(payload as Record<string, any>);
+    return res.redirect(302, result.redirectUrl);
+  } catch (err: any) {
+    console.error('[PayUCallbackError]', err.message);
+    const fallbackOrigin = PaymentsService.resolveSafeFrontendOrigin();
+    const qs = new URLSearchParams({
+      gateway: 'payu',
+      status: 'failed',
+      reason: err.message || 'Unable to process PayU callback',
+    });
+    return res.redirect(302, `${fallbackOrigin}/payment/status?${qs.toString()}`);
+  }
+};
+
+export const handlePayuWebhook = async (req: Request, res: Response) => {
+  try {
+    const payload = (req.body && typeof req.body === 'object') ? req.body : {};
+    const result = await PaymentsService.processPayuWebhook(payload as Record<string, any>);
+    return res.status(200).json({
+      success: true,
+      status: 'ok',
+      data: result
+    });
+  } catch (err: any) {
+    console.error('[PayUWebhookError]', err.message);
+    return res.status(400).json({
+      success: false,
+      error: err.message || 'PayU webhook verification failed'
+    });
+  }
+};
+
+export const getPaymentStatus = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user?.id) {
+      return res.status(401).json({
+        success: false,
+        error: { message: 'Authentication required' }
+      });
+    }
+
+    const orderId = String(req.params.orderId || '').trim();
+    if (!orderId) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Missing orderId' }
+      });
+    }
+
+    const result = await PaymentsService.getPaymentStatus(orderId, {
+      id: req.user.id,
+      role: req.user.role
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: result
+    });
+  } catch (err: any) {
+    next(err);
+  }
 };
 
 export const cancelPendingPayment = async (req: Request, res: Response, next: NextFunction) => {

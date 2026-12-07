@@ -3,7 +3,10 @@ import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
 import { BookingStatus, LabBookingStatus } from '@prisma/client';
 import { getRazorpayClient, isRazorpayConfigured } from './razorpay.client';
+import { getPayuConfig, isPayuConfigured } from './payu.client';
 import { sendNotification } from '../notifications/notifications.service';
+
+export type PaymentGatewayType = 'payu' | 'razorpay';
 
 export type ServiceType = 
   | 'OP_BOOKING' 
@@ -18,6 +21,14 @@ export interface CreateOrderParams {
   userId: string;
   userRole?: string;
   userHospitalId?: string | null;
+  gateway?: PaymentGatewayType;
+  callbackBaseUrl?: string;
+  frontendOrigin?: string;
+  customer?: {
+    name?: string;
+    email?: string;
+    phone?: string;
+  };
   notes?: Record<string, string>;
 }
 
@@ -195,9 +206,66 @@ export class PaymentsService {
   }
 
   /**
-   * 2. Creates a Razorpay Order server-side with independent price calculation
+   * Resolves which payment gateway should be used for checkout.
+   */
+  static getActiveGateway(preferred?: PaymentGatewayType): PaymentGatewayType | 'none' {
+    if (preferred === 'payu') return isPayuConfigured() ? 'payu' : 'none';
+    if (preferred === 'razorpay') return isRazorpayConfigured() ? 'razorpay' : 'none';
+
+    const configuredMode = (env.PAYMENT_GATEWAY || process.env.PAYMENT_GATEWAY || 'auto').toLowerCase();
+    if (configuredMode === 'payu') {
+      return isPayuConfigured() ? 'payu' : 'none';
+    }
+    if (configuredMode === 'razorpay') {
+      return isRazorpayConfigured() ? 'razorpay' : 'none';
+    }
+    // Auto mode: prefer PayU if configured, else Razorpay
+    if (isPayuConfigured()) return 'payu';
+    if (isRazorpayConfigured()) return 'razorpay';
+    return 'none';
+  }
+
+  /**
+   * Ensures post-payment browser redirect targets stay strictly on trusted MediQuee origins.
+   */
+  static resolveSafeFrontendOrigin(origin?: string): string {
+    const isProd = env.NODE_ENV === 'production';
+    const fallback = (env.FRONTEND_URL || (isProd ? 'https://mediquee.in' : 'http://localhost:5173')).replace(/\/+$/, '');
+    if (!origin || typeof origin !== 'string') return fallback;
+
+    try {
+      const parsed = new URL(origin.trim());
+      const host = parsed.hostname.toLowerCase();
+      const isMediqueeDomain = /^([a-z0-9-]+\.)?mediquee\.in$/.test(host);
+      const isLocalDev = !isProd && (host === 'localhost' || host === '127.0.0.1');
+
+      if (isMediqueeDomain && parsed.protocol === 'https:') {
+        return parsed.origin;
+      }
+      if (!isProd && (isMediqueeDomain || isLocalDev) && (parsed.protocol === 'http:' || parsed.protocol === 'https:')) {
+        return parsed.origin;
+      }
+    } catch {
+      // Ignore malformed origin and use fallback
+    }
+    return fallback;
+  }
+
+  /**
+   * 2. Creates a Payment Order (PayU Hosted or Razorpay) server-side with independent price calculation
    */
   static async createOrder(params: CreateOrderParams) {
+    const gateway = this.getActiveGateway(params.gateway);
+    if (gateway === 'none') {
+      const err: any = new Error('No payment gateway is configured on this server.');
+      err.statusCode = 503;
+      throw err;
+    }
+
+    if (gateway === 'payu') {
+      return this.createPayuOrder(params);
+    }
+
     if (!isRazorpayConfigured()) {
       throw new Error('Razorpay payment gateway is not configured on this server.');
     }
@@ -232,7 +300,7 @@ export class PaymentsService {
     });
 
     // Save transaction in database
-    const transaction = await prisma.paymentTransaction.upsert({
+    await prisma.paymentTransaction.upsert({
       where: { orderId: rzpOrder.id },
       create: {
         orderId: rzpOrder.id,
@@ -245,6 +313,7 @@ export class PaymentsService {
         status: 'CREATED',
         receipt: receiptId,
         metadata: {
+          gateway: 'razorpay',
           description,
           hospitalId,
           ...notes
@@ -259,6 +328,7 @@ export class PaymentsService {
     });
 
     return {
+      gateway: 'razorpay' as const,
       orderId: rzpOrder.id,
       amount: rzpOrder.amount,
       amountInINR,
@@ -747,5 +817,553 @@ export class PaymentsService {
     }
 
     return { status: 'processed', event };
+  }
+
+  // ===========================================================================
+  // PayU Hosted Payment Gateway Integration
+  // ===========================================================================
+
+  /**
+   * Computes PayU Hosted Checkout SHA-512 request hash:
+   * sha512(key|txnid|amount|productinfo|firstname|email|udf1|udf2|udf3|udf4|udf5||||||SALT)
+   */
+  static generatePayuRequestHash(
+    fields: {
+      key: string;
+      txnid: string;
+      amount: string;
+      productinfo: string;
+      firstname: string;
+      email: string;
+      udf1?: string;
+      udf2?: string;
+      udf3?: string;
+      udf4?: string;
+      udf5?: string;
+    },
+    salt: string
+  ): string {
+    const hashString = [
+      fields.key,
+      fields.txnid,
+      fields.amount,
+      fields.productinfo,
+      fields.firstname,
+      fields.email,
+      fields.udf1 || '',
+      fields.udf2 || '',
+      fields.udf3 || '',
+      fields.udf4 || '',
+      fields.udf5 || '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      salt,
+    ].join('|');
+
+    return crypto.createHash('sha512').update(hashString, 'utf8').digest('hex').toLowerCase();
+  }
+
+  /**
+   * Verifies PayU reverse SHA-512 response hash using constant-time comparison:
+   * sha512([additional_charges|]SALT|status||||||udf5|udf4|udf3|udf2|udf1|email|firstname|productinfo|amount|txnid|key)
+   */
+  static verifyPayuResponseHash(
+    payload: Record<string, any>,
+    customKey?: string,
+    customSalt?: string
+  ): boolean {
+    const receivedHash = String(payload?.hash || '').trim().toLowerCase();
+    if (!receivedHash) return false;
+
+    const cfg = customKey && customSalt
+      ? { key: customKey.trim(), salt: customSalt.trim() }
+      : getPayuConfig();
+
+    const additionalCharges = String(payload?.additional_charges ?? '').trim();
+    const parts = [
+      ...(additionalCharges ? [additionalCharges] : []),
+      cfg.salt,
+      String(payload?.status ?? ''),
+      '',
+      '',
+      '',
+      '',
+      '',
+      String(payload?.udf5 ?? ''),
+      String(payload?.udf4 ?? ''),
+      String(payload?.udf3 ?? ''),
+      String(payload?.udf2 ?? ''),
+      String(payload?.udf1 ?? ''),
+      String(payload?.email ?? ''),
+      String(payload?.firstname ?? ''),
+      String(payload?.productinfo ?? ''),
+      String(payload?.amount ?? ''),
+      String(payload?.txnid ?? ''),
+      String(payload?.key ?? cfg.key),
+    ];
+
+    const expectedHash = crypto.createHash('sha512').update(parts.join('|'), 'utf8').digest('hex').toLowerCase();
+    const expectedBuf = Buffer.from(expectedHash, 'utf8');
+    const receivedBuf = Buffer.from(receivedHash, 'utf8');
+
+    if (expectedBuf.length !== receivedBuf.length) {
+      return false;
+    }
+
+    return crypto.timingSafeEqual(expectedBuf, receivedBuf);
+  }
+
+  /**
+   * Server-to-Server PayU transaction verification via verify_payment API
+   * (used when an incoming webhook omits the reverse hash field).
+   */
+  static async verifyPayuServerTransaction(txnid: string): Promise<{
+    verified: boolean;
+    status?: string;
+    mihpayid?: string;
+    mode?: string;
+    amount?: number;
+    error?: string;
+  }> {
+    try {
+      const cfg = getPayuConfig();
+      const command = 'verify_payment';
+      const reqHash = crypto
+        .createHash('sha512')
+        .update(`${cfg.key}|${command}|${txnid}|${cfg.salt}`, 'utf8')
+        .digest('hex')
+        .toLowerCase();
+
+      const body = new URLSearchParams({
+        key: cfg.key,
+        command,
+        var1: txnid,
+        hash: reqHash,
+      });
+
+      const res = await fetch(cfg.verifyApiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+      });
+
+      if (!res.ok) {
+        return { verified: false, error: `PayU verify_payment HTTP ${res.status}` };
+      }
+
+      const json: any = await res.json();
+      const txDetail = json?.transaction_details?.[txnid];
+      if (!txDetail) {
+        return { verified: false, error: 'Transaction not found in PayU verify_payment response' };
+      }
+
+      const txStatus = String(txDetail.status || '').toLowerCase();
+      return {
+        verified: txStatus === 'success',
+        status: txStatus,
+        mihpayid: txDetail.mihpayid ? String(txDetail.mihpayid) : undefined,
+        mode: txDetail.mode ? String(txDetail.mode) : undefined,
+        amount: txDetail.amt ? Number(txDetail.amt) : undefined,
+      };
+    } catch (err: any) {
+      return { verified: false, error: err.message || 'PayU server verification error' };
+    }
+  }
+
+  /**
+   * Creates a PayU Hosted checkout payload with authoritative server-calculated amount & SHA-512 hash.
+   */
+  static async createPayuOrder(params: CreateOrderParams) {
+    const payuCfg = getPayuConfig();
+    const { serviceType, bookingId, userId, userRole, userHospitalId, notes = {} } = params;
+
+    await this.assertBookingAccess(serviceType, bookingId, {
+      id: userId,
+      role: userRole,
+      hospitalId: userHospitalId,
+    });
+
+    const { amountInINR, amountInPaise, hospitalId, description } =
+      await this.calculateAuthoritativeAmount(serviceType, bookingId);
+
+    // Fetch authoritative user details for PayU mandatory fields
+    const userRecord = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { name: true, email: true, phone: true },
+    });
+
+    const sanitizeText = (val: string, maxLen: number, fallback: string) => {
+      const cleaned = val.replace(/[|\r\n<>]+/g, ' ').replace(/\s+/g, ' ').trim();
+      return (cleaned || fallback).slice(0, maxLen);
+    };
+
+    const firstname = sanitizeText(params.customer?.name || userRecord?.name || 'Patient', 60, 'Patient');
+    const rawEmail = (params.customer?.email || userRecord?.email || '').trim();
+    const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : 'patient@mediquee.in';
+    const rawPhone = (params.customer?.phone || userRecord?.phone || '').replace(/\D/g, '');
+    const phone = rawPhone.length >= 10 ? rawPhone.slice(-10) : '9999999999';
+
+    // PayU txnid must be alphanumeric and <= 25 chars
+    const txnid = `MQ${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(3).toString('hex').toUpperCase()}`.slice(0, 25);
+    const amountStr = amountInINR.toFixed(2);
+    const productinfo = sanitizeText(description, 95, 'MediQuee Healthcare Service');
+
+    const safeFrontendOrigin = this.resolveSafeFrontendOrigin(params.frontendOrigin);
+    const rawCallbackBase = (
+      env.PAYU_CALLBACK_BASE_URL ||
+      params.callbackBaseUrl ||
+      (env.NODE_ENV === 'production' ? 'https://api.mediquee.in' : 'http://127.0.0.1:5000')
+    ).replace(/\/+$/, '');
+    const callbackUrl = `${rawCallbackBase}/api/v1/payments/payu/callback`;
+
+    const shortServiceCode = serviceType.replace('_BOOKING', '').slice(0, 4).toLowerCase();
+    const receiptId = `payu_${shortServiceCode}_${bookingId.replace(/-/g, '').slice(0, 12)}_${Date.now().toString().slice(-4)}`;
+
+    const fieldsWithoutHash = {
+      key: payuCfg.key,
+      txnid,
+      amount: amountStr,
+      productinfo,
+      firstname,
+      email,
+      udf1: serviceType,
+      udf2: bookingId,
+      udf3: userId,
+      udf4: safeFrontendOrigin,
+      udf5: '',
+    };
+
+    const hash = this.generatePayuRequestHash(fieldsWithoutHash, payuCfg.salt);
+
+    await prisma.paymentTransaction.upsert({
+      where: { orderId: txnid },
+      create: {
+        orderId: txnid,
+        serviceType,
+        bookingId,
+        userId,
+        amount: amountInINR,
+        amountInPaise,
+        currency: 'INR',
+        status: 'CREATED',
+        method: 'PAYU_HOSTED',
+        receipt: receiptId,
+        metadata: {
+          gateway: 'payu',
+          payuMode: payuCfg.mode,
+          description,
+          hospitalId,
+          returnOrigin: safeFrontendOrigin,
+          ...notes,
+        },
+      },
+      update: {
+        amount: amountInINR,
+        amountInPaise,
+        status: 'CREATED',
+        method: 'PAYU_HOSTED',
+        receipt: receiptId,
+      },
+    });
+
+    return {
+      gateway: 'payu' as const,
+      orderId: txnid,
+      amount: amountInPaise,
+      amountInINR,
+      currency: 'INR',
+      keyId: payuCfg.key,
+      serviceType,
+      bookingId,
+      description,
+      receipt: receiptId,
+      payu: {
+        actionUrl: payuCfg.checkoutUrl,
+        fields: {
+          ...fieldsWithoutHash,
+          phone,
+          surl: callbackUrl,
+          furl: callbackUrl,
+          hash,
+        },
+      },
+    };
+  }
+
+  /**
+   * Handles PayU surl / furl POST browser redirect callback.
+   * Always verifies PayU's reverse SHA-512 hash and returns an allowlisted frontend redirect URL.
+   */
+  static async processPayuCallback(payload: Record<string, any>): Promise<{
+    verified: boolean;
+    status: 'success' | 'failed';
+    txnid: string;
+    mihpayid?: string;
+    serviceType?: ServiceType;
+    bookingId?: string;
+    reason?: string;
+    redirectUrl: string;
+  }> {
+    const txnid = String(payload?.txnid || '').trim();
+    const rawStatus = String(payload?.status || '').trim().toLowerCase();
+    const mihpayid = payload?.mihpayid ? String(payload.mihpayid).trim() : undefined;
+    const mode = payload?.mode ? String(payload.mode).trim() : undefined;
+    const rawReason = String(payload?.error_Message || payload?.error || '').trim();
+
+    const transaction = txnid
+      ? await prisma.paymentTransaction.findUnique({ where: { orderId: txnid } })
+      : null;
+
+    const meta = (transaction?.metadata as Record<string, any> | null) || {};
+    const safeOrigin = this.resolveSafeFrontendOrigin(meta.returnOrigin || payload?.udf4);
+    const serviceType = (transaction?.serviceType || payload?.udf1 || '') as ServiceType;
+    const bookingId = String(transaction?.bookingId || payload?.udf2 || '');
+
+    const buildRedirect = (outcome: 'success' | 'failed', reason?: string) => {
+      const qs = new URLSearchParams({
+        gateway: 'payu',
+        status: outcome,
+        ...(txnid ? { txnid } : {}),
+        ...(serviceType ? { serviceType } : {}),
+        ...(bookingId ? { bookingId } : {}),
+        ...(mihpayid ? { paymentId: mihpayid } : {}),
+        ...(reason ? { reason: reason.slice(0, 180) } : {}),
+      });
+      return `${safeOrigin}/payment/status?${qs.toString()}`;
+    };
+
+    if (!txnid || !transaction) {
+      return {
+        verified: false,
+        status: 'failed',
+        txnid,
+        reason: 'Payment transaction record not found',
+        redirectUrl: buildRedirect('failed', 'Payment transaction record not found'),
+      };
+    }
+
+    const isHashValid = this.verifyPayuResponseHash(payload);
+    if (!isHashValid) {
+      await prisma.paymentTransaction.updateMany({
+        where: { orderId: txnid, status: { not: 'PAID' } },
+        data: {
+          status: 'FAILED',
+          failureReason: 'PayU reverse SHA-512 hash mismatch',
+        },
+      });
+      return {
+        verified: false,
+        status: 'failed',
+        txnid,
+        serviceType,
+        bookingId,
+        reason: 'Payment signature verification failed',
+        redirectUrl: buildRedirect('failed', 'Payment signature verification failed'),
+      };
+    }
+
+    const paidAmount = Number(payload?.amount || 0);
+    const amountMatches = Math.abs(paidAmount - transaction.amount) <= 0.05;
+
+    if (rawStatus === 'success' && amountMatches) {
+      const payMethod = mode ? `PAYU_${mode.toUpperCase()}` : 'PAYU_HOSTED';
+
+      if (transaction.status !== 'PAID') {
+        await prisma.paymentTransaction.update({
+          where: { orderId: txnid },
+          data: {
+            paymentId: mihpayid || txnid,
+            signature: String(payload.hash || ''),
+            status: 'PAID',
+            method: payMethod,
+          },
+        });
+      }
+
+      await this.confirmBookingAfterPayment(serviceType, bookingId, {
+        paymentId: mihpayid || txnid,
+        orderId: txnid,
+        method: payMethod,
+        amount: transaction.amount,
+      });
+
+      return {
+        verified: true,
+        status: 'success',
+        txnid,
+        mihpayid,
+        serviceType,
+        bookingId,
+        redirectUrl: buildRedirect('success'),
+      };
+    }
+
+    const failureReason = !amountMatches && rawStatus === 'success'
+      ? 'Paid amount mismatch detected'
+      : (rawReason || `Payment ${rawStatus || 'failed'}`);
+
+    if (transaction.status !== 'PAID') {
+      await prisma.paymentTransaction.update({
+        where: { orderId: txnid },
+        data: {
+          paymentId: mihpayid || transaction.paymentId,
+          status: 'FAILED',
+          failureReason,
+        },
+      });
+
+      if (serviceType && bookingId) {
+        await this.cancelPendingBooking(serviceType, bookingId);
+      }
+    }
+
+    return {
+      verified: true,
+      status: 'failed',
+      txnid,
+      mihpayid,
+      serviceType,
+      bookingId,
+      reason: failureReason,
+      redirectUrl: buildRedirect('failed', failureReason),
+    };
+  }
+
+  /**
+   * Handles PayU asynchronous Server-to-Server Webhook notifications with idempotency & verification.
+   */
+  static async processPayuWebhook(payload: Record<string, any>) {
+    const txnid = String(payload?.txnid || payload?.merchantTransactionId || '').trim();
+    const rawStatus = String(payload?.status || '').trim().toLowerCase();
+    const mihpayid = payload?.mihpayid || payload?.paymentId
+      ? String(payload.mihpayid || payload.paymentId).trim()
+      : undefined;
+    const mode = payload?.mode || payload?.paymentMode
+      ? String(payload.mode || payload.paymentMode).trim()
+      : 'WEBHOOK';
+
+    if (!txnid) {
+      throw new Error('Missing txnid in PayU webhook payload');
+    }
+
+    // Verify authenticity: either via reverse hash (when supplied) or authoritative verify_payment API call
+    if (payload?.hash) {
+      const validHash = this.verifyPayuResponseHash(payload);
+      if (!validHash) {
+        throw new Error('Invalid PayU webhook hash signature');
+      }
+    } else {
+      const s2s = await this.verifyPayuServerTransaction(txnid);
+      if (!s2s.verified && (rawStatus === 'success' || rawStatus === 'captured')) {
+        throw new Error(s2s.error || 'PayU S2S transaction verification failed');
+      }
+    }
+
+    const normalizedEvent = `payu.${rawStatus || 'unknown'}`;
+    const eventId = `payu_${mihpayid || txnid}_${rawStatus || 'unknown'}`;
+
+    const existingLog = await prisma.paymentWebhookLog.findUnique({
+      where: { eventId },
+    });
+    if (existingLog) {
+      return { status: 'duplicate_skipped', eventId };
+    }
+
+    await prisma.paymentWebhookLog.create({
+      data: {
+        eventId,
+        event: normalizedEvent,
+        payload,
+        processed: false,
+      },
+    });
+
+    const transaction = await prisma.paymentTransaction.findUnique({
+      where: { orderId: txnid },
+    });
+
+    if (transaction) {
+      if (rawStatus === 'success' || rawStatus === 'captured') {
+        const payMethod = `PAYU_${mode.toUpperCase()}`;
+        if (transaction.status !== 'PAID') {
+          await prisma.paymentTransaction.update({
+            where: { orderId: txnid },
+            data: {
+              paymentId: mihpayid || transaction.paymentId || txnid,
+              status: 'PAID',
+              method: payMethod,
+            },
+          });
+
+          await this.confirmBookingAfterPayment(
+            transaction.serviceType as ServiceType,
+            transaction.bookingId,
+            {
+              paymentId: mihpayid || txnid,
+              orderId: txnid,
+              method: payMethod,
+              amount: transaction.amount,
+            }
+          );
+        }
+      } else if (rawStatus === 'failed' || rawStatus === 'failure') {
+        if (transaction.status !== 'PAID') {
+          await prisma.paymentTransaction.update({
+            where: { orderId: txnid },
+            data: {
+              status: 'FAILED',
+              failureReason: String(payload?.error_Message || payload?.error || 'PayU payment failed'),
+            },
+          });
+        }
+      }
+    }
+
+    await prisma.paymentWebhookLog.update({
+      where: { eventId },
+      data: { processed: true },
+    });
+
+    return { status: 'processed', event: normalizedEvent, txnid };
+  }
+
+  /**
+   * Returns authenticated payment status for frontend redirect confirmation screen.
+   */
+  static async getPaymentStatus(
+    orderId: string,
+    actor: { id: string; role?: string }
+  ) {
+    const tx = await prisma.paymentTransaction.findUnique({
+      where: { orderId },
+    });
+
+    if (!tx) {
+      const err: any = new Error('Payment transaction not found');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    if (actor.role !== 'SUPER_ADMIN' && tx.userId !== actor.id) {
+      const err: any = new Error('Access denied for this payment transaction');
+      err.statusCode = 403;
+      throw err;
+    }
+
+    return {
+      orderId: tx.orderId,
+      paymentId: tx.paymentId,
+      serviceType: tx.serviceType as ServiceType,
+      bookingId: tx.bookingId,
+      amount: tx.amount,
+      currency: tx.currency,
+      status: tx.status,
+      method: tx.method,
+      failureReason: tx.failureReason,
+      metadata: tx.metadata,
+    };
   }
 }

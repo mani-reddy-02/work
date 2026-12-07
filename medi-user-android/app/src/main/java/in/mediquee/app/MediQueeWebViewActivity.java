@@ -51,7 +51,7 @@ public class MediQueeWebViewActivity extends ComponentActivity {
                 String scheme = uri.getScheme();
                 if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
                     String host = uri.getHost();
-                    if (host != null && (host.endsWith("mediquee.in") || host.contains("razorpay.com"))) {
+                    if (host != null && (host.endsWith("mediquee.in") || host.contains("razorpay.com") || host.endsWith("payu.in") || host.endsWith("payubiz.in"))) {
                         return false;
                     }
                 }

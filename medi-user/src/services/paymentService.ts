@@ -1,13 +1,21 @@
 import { API_BASE_URL } from '../lib/apiConfig';
 
-export type ServiceType = 
-  | 'OP_BOOKING' 
-  | 'VIDEO_CONSULTATION' 
-  | 'LAB_BOOKING' 
-  | 'HOME_SAMPLE' 
+export type PaymentGatewayType = 'payu' | 'razorpay';
+
+export type ServiceType =
+  | 'OP_BOOKING'
+  | 'VIDEO_CONSULTATION'
+  | 'LAB_BOOKING'
+  | 'HOME_SAMPLE'
   | 'HOME_NURSING';
 
+export interface PayuOrderPayload {
+  actionUrl: string;
+  fields: Record<string, string>;
+}
+
 export interface PaymentOrderResponse {
+  gateway?: PaymentGatewayType;
   orderId: string;
   amount: number;
   amountInINR: number;
@@ -17,6 +25,7 @@ export interface PaymentOrderResponse {
   bookingId: string;
   description: string;
   receipt: string;
+  payu?: PayuOrderPayload;
 }
 
 export interface VerifyPaymentPayload {
@@ -27,6 +36,19 @@ export interface VerifyPaymentPayload {
   bookingId: string;
 }
 
+export interface PaymentStatusResponse {
+  orderId: string;
+  paymentId?: string | null;
+  serviceType: ServiceType;
+  bookingId: string;
+  amount: number;
+  currency: string;
+  status: string;
+  method?: string | null;
+  failureReason?: string | null;
+  metadata?: Record<string, any> | null;
+}
+
 export interface InitiatePaymentOptions {
   serviceType: ServiceType;
   bookingId: string;
@@ -34,26 +56,43 @@ export interface InitiatePaymentOptions {
   patientPhone: string;
   patientEmail?: string;
   serviceName?: string;
+  gateway?: PaymentGatewayType;
   onSuccess: (verificationResult: any) => void;
   onFailure: (errorMessage: string) => void;
 }
 
+export const PENDING_PAYU_STORAGE_KEY = 'mediquee_pending_payu';
+
 const getAuthHeaders = (): Record<string, string> => {
-  const token = localStorage.getItem('mediquee_token') || localStorage.getItem('token') || localStorage.getItem('auth_token') || sessionStorage.getItem('token');
+  const token =
+    localStorage.getItem('mediquee_token') ||
+    localStorage.getItem('token') ||
+    localStorage.getItem('auth_token') ||
+    sessionStorage.getItem('token');
   return {
     'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {})
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
 };
 
 export const paymentApi = {
   /**
-   * 1. Fetches server Razorpay public config (keyId)
+   * 1. Fetches active server payment gateway configuration
    */
-  async getConfig(): Promise<{ success: boolean; data?: { keyId: string; isConfigured: boolean }; error?: string }> {
+  async getConfig(): Promise<{
+    success: boolean;
+    data?: {
+      gateway?: PaymentGatewayType | 'none';
+      keyId: string;
+      isConfigured: boolean;
+      payu?: { isConfigured: boolean; env: 'test' | 'live'; merchantKey?: string };
+      razorpay?: { isConfigured: boolean };
+    };
+    error?: string;
+  }> {
     try {
       const res = await fetch(`${API_BASE_URL}/payments/config`, {
-        headers: getAuthHeaders()
+        headers: getAuthHeaders(),
       });
       return await res.json();
     } catch (err: any) {
@@ -62,12 +101,17 @@ export const paymentApi = {
   },
 
   /**
-   * 2. Requests an authoritative order creation from backend
+   * 2. Requests an authoritative order creation from backend (PayU Hosted or Razorpay)
    */
   async createPaymentOrder(
     serviceType: ServiceType,
     bookingId: string,
-    notes?: Record<string, string>
+    notes?: Record<string, string>,
+    extra?: {
+      gateway?: PaymentGatewayType;
+      frontendOrigin?: string;
+      customer?: { name?: string; phone?: string; email?: string };
+    }
   ): Promise<{ success: boolean; data?: PaymentOrderResponse; error?: string | { message: string } }> {
     try {
       const res = await fetch(`${API_BASE_URL}/payments/create-order`, {
@@ -76,15 +120,18 @@ export const paymentApi = {
         body: JSON.stringify({
           serviceType,
           bookingId,
-          notes
-        })
+          notes,
+          ...(extra?.gateway ? { gateway: extra.gateway } : {}),
+          ...(extra?.frontendOrigin ? { frontendOrigin: extra.frontendOrigin } : {}),
+          ...(extra?.customer ? { customer: extra.customer } : {}),
+        }),
       });
 
       const json = await res.json();
       if (!res.ok || !json.success) {
         return {
           success: false,
-          error: json.error?.message || json.error || 'Failed to initiate payment order'
+          error: json.error?.message || json.error || 'Failed to initiate payment order',
         };
       }
 
@@ -95,7 +142,30 @@ export const paymentApi = {
   },
 
   /**
-   * 3. Sends Razorpay payment signature for cryptographic verification
+   * 3. Fetches authoritative transaction status by orderId/txnid
+   */
+  async getPaymentStatus(
+    orderId: string
+  ): Promise<{ success: boolean; data?: PaymentStatusResponse; error?: string }> {
+    try {
+      const res = await fetch(`${API_BASE_URL}/payments/status/${encodeURIComponent(orderId)}`, {
+        headers: getAuthHeaders(),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        return {
+          success: false,
+          error: json.error?.message || json.error || 'Unable to verify payment status',
+        };
+      }
+      return { success: true, data: json.data };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Network error while checking payment status' };
+    }
+  },
+
+  /**
+   * 4. Sends Razorpay payment signature for cryptographic verification
    */
   async verifyPayment(
     payload: VerifyPaymentPayload
@@ -104,14 +174,14 @@ export const paymentApi = {
       const res = await fetch(`${API_BASE_URL}/payments/verify`, {
         method: 'POST',
         headers: getAuthHeaders(),
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
       });
 
       const json = await res.json();
       if (!res.ok || !json.success) {
         return {
           success: false,
-          error: json.error?.message || json.error || 'Payment verification failed'
+          error: json.error?.message || json.error || 'Payment verification failed',
         };
       }
 
@@ -122,14 +192,14 @@ export const paymentApi = {
   },
 
   /**
-   * 3b. Cleans up unpaid PENDING booking draft when payment is cancelled or fails to start
+   * 4b. Cleans up unpaid PENDING booking draft when payment is cancelled or fails to start
    */
   async cancelPendingBooking(serviceType: ServiceType, bookingId: string): Promise<void> {
     try {
       await fetch(`${API_BASE_URL}/payments/cancel-pending`, {
         method: 'POST',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ serviceType, bookingId })
+        body: JSON.stringify({ serviceType, bookingId }),
       });
     } catch {
       // Non-blocking cleanup
@@ -137,7 +207,28 @@ export const paymentApi = {
   },
 
   /**
-   * 4. Helper to ensure Razorpay SDK script is loaded
+   * 5. Helper to submit a signed PayU Hosted POST checkout form
+   */
+  submitPayuHostedForm(actionUrl: string, fields: Record<string, string>): void {
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = actionUrl;
+    form.style.display = 'none';
+
+    for (const [name, value] of Object.entries(fields)) {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      input.value = value ?? '';
+      form.appendChild(input);
+    }
+
+    document.body.appendChild(form);
+    form.submit();
+  },
+
+  /**
+   * 6. Helper to ensure Razorpay SDK script is loaded
    */
   async loadRazorpayScript(): Promise<boolean> {
     if ((window as any).Razorpay) return true;
@@ -152,7 +243,7 @@ export const paymentApi = {
   },
 
   /**
-   * 5. Unified End-to-End Razorpay Checkout Trigger
+   * 7. Unified End-to-End Checkout Trigger (supports PayU Hosted & Razorpay)
    */
   async initiatePayment(options: InitiatePaymentOptions) {
     const {
@@ -162,10 +253,58 @@ export const paymentApi = {
       patientPhone,
       patientEmail,
       serviceName,
+      gateway,
       onSuccess,
-      onFailure
+      onFailure,
     } = options;
 
+    // 1. Create authoritative order on backend (amount calculated server-side from Prisma)
+    const orderRes = await this.createPaymentOrder(serviceType, bookingId, undefined, {
+      gateway,
+      frontendOrigin: typeof window !== 'undefined' ? window.location.origin : undefined,
+      customer: {
+        name: patientName,
+        phone: patientPhone,
+        email: patientEmail,
+      },
+    });
+
+    if (!orderRes.success || !orderRes.data) {
+      await this.cancelPendingBooking(serviceType, bookingId);
+      const errMsg =
+        typeof orderRes.error === 'object'
+          ? orderRes.error.message
+          : orderRes.error || 'Failed to initialize payment.';
+      onFailure(errMsg);
+      return;
+    }
+
+    const orderData = orderRes.data;
+
+    // 2A. PayU Hosted Checkout POST redirect flow
+    if (orderData.gateway === 'payu' && orderData.payu?.actionUrl && orderData.payu?.fields) {
+      try {
+        sessionStorage.setItem(
+          PENDING_PAYU_STORAGE_KEY,
+          JSON.stringify({
+            txnid: orderData.orderId,
+            serviceType,
+            bookingId,
+            serviceName: serviceName || orderData.description,
+            amountInINR: orderData.amountInINR,
+            patientName,
+            createdAt: Date.now(),
+          })
+        );
+      } catch {
+        // Ignore sessionStorage restrictions
+      }
+
+      this.submitPayuHostedForm(orderData.payu.actionUrl, orderData.payu.fields);
+      return;
+    }
+
+    // 2B. Standard Razorpay Popup Checkout flow
     const isLoaded = await this.loadRazorpayScript();
     if (!isLoaded || !(window as any).Razorpay) {
       await this.cancelPendingBooking(serviceType, bookingId);
@@ -173,22 +312,11 @@ export const paymentApi = {
       return;
     }
 
-    // 1. Create order on backend (amount calculated server-side from Prisma)
-    const orderRes = await this.createPaymentOrder(serviceType, bookingId);
-    if (!orderRes.success || !orderRes.data) {
-      await this.cancelPendingBooking(serviceType, bookingId);
-      const errMsg = typeof orderRes.error === 'object' ? orderRes.error.message : (orderRes.error || 'Failed to initialize payment.');
-      onFailure(errMsg);
-      return;
-    }
-
-    const orderData = orderRes.data;
     let paymentCompleted = false;
 
-    // 2. Open standard Razorpay Checkout
     const razorpayOptions = {
       key: orderData.keyId,
-      amount: orderData.amount, // in paise
+      amount: orderData.amount,
       currency: orderData.currency || 'INR',
       name: 'MediQuee Healthcare',
       description: orderData.description || serviceName || 'Healthcare Service Payment',
@@ -197,42 +325,30 @@ export const paymentApi = {
       prefill: {
         name: patientName || '',
         contact: patientPhone || '',
-        email: patientEmail || ''
+        email: patientEmail || '',
       },
       theme: {
-        color: '#1769E0'
+        color: '#1769E0',
       },
       config: {
         display: {
           blocks: {
             upi_block: {
               name: 'UPI / QR (Google Pay, PhonePe, Paytm)',
-              instruments: [
-                {
-                  method: 'upi'
-                }
-              ]
+              instruments: [{ method: 'upi' }],
             },
             other_methods: {
               name: 'Cards & Netbanking',
               instruments: [
-                {
-                  method: 'card'
-                },
-                {
-                  method: 'netbanking'
-                },
-                {
-                  method: 'wallet'
-                }
-              ]
-            }
+                { method: 'card' },
+                { method: 'netbanking' },
+                { method: 'wallet' },
+              ],
+            },
           },
           sequence: ['block.upi_block', 'block.other_methods'],
-          preferences: {
-            show_default_blocks: true
-          }
-        }
+          preferences: { show_default_blocks: true },
+        },
       },
       modal: {
         ondismiss: async () => {
@@ -240,7 +356,7 @@ export const paymentApi = {
             await paymentApi.cancelPendingBooking(serviceType, bookingId);
             onFailure('Payment cancelled by user.');
           }
-        }
+        },
       },
       handler: async (response: {
         razorpay_payment_id: string;
@@ -248,24 +364,24 @@ export const paymentApi = {
         razorpay_signature: string;
       }) => {
         paymentCompleted = true;
-        // 3. Cryptographically verify payment on server
         const verifyRes = await paymentApi.verifyPayment({
           orderId: response.razorpay_order_id,
           paymentId: response.razorpay_payment_id,
           signature: response.razorpay_signature,
           serviceType,
-          bookingId
+          bookingId,
         });
 
         if (verifyRes.success) {
           onSuccess(verifyRes.data);
         } else {
-          const verifyErrMsg = typeof verifyRes.error === 'object' 
-            ? verifyRes.error.message 
-            : (verifyRes.error || 'Payment verification failed on server.');
+          const verifyErrMsg =
+            typeof verifyRes.error === 'object'
+              ? verifyRes.error.message
+              : verifyRes.error || 'Payment verification failed on server.';
           onFailure(verifyErrMsg);
         }
-      }
+      },
     };
 
     const rzpInstance = new (window as any).Razorpay(razorpayOptions);
@@ -273,5 +389,5 @@ export const paymentApi = {
       onFailure(failRes?.error?.description || 'Payment transaction failed.');
     });
     rzpInstance.open();
-  }
+  },
 };

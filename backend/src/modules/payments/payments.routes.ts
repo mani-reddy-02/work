@@ -6,7 +6,10 @@ import {
   verifyPayment, 
   handleRazorpayWebhook, 
   getPaymentConfig,
-  cancelPendingPayment
+  cancelPendingPayment,
+  handlePayuCallback,
+  handlePayuWebhook,
+  getPaymentStatus
 } from './payments.controller';
 
 const router = Router();
@@ -30,6 +33,12 @@ router.get('/config', getPaymentConfig);
 router.post('/create-order', authenticate, paymentRateLimiter, createPaymentOrder);
 router.post('/verify', authenticate, paymentRateLimiter, verifyPayment);
 router.post('/cancel-pending', authenticate, paymentRateLimiter, cancelPendingPayment);
+router.get('/status/:orderId', authenticate, paymentRateLimiter, getPaymentStatus);
+
+// PayU Hosted surl/furl callback & S2S Webhook (reverse SHA-512 hash verified)
+router.post('/payu/callback', handlePayuCallback);
+router.get('/payu/callback', handlePayuCallback);
+router.post('/payu/webhook', handlePayuWebhook);
 
 // Razorpay Asynchronous Webhook Endpoint (HMAC-SHA256 verified)
 router.post('/webhook', handleRazorpayWebhook);
