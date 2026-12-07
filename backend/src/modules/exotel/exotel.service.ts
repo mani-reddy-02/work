@@ -8,7 +8,7 @@ import {
   ExotelCcmQueryParams,
   ExotelWebhookPayload,
 } from './exotel.types';
-import { getExotelAppletUrl } from './exotel.config';
+import { getExotelAppletUrl, getExotelConfig } from './exotel.config';
 import { decryptPhoneNumber, encryptPhoneNumber, maskPhoneNumber } from '../../utils/phoneCrypto';
 import { Role } from '@prisma/client';
 
@@ -447,8 +447,9 @@ export class ExotelCallService {
   }
 
   private isValidWebhookToken(tokenParam?: string): boolean {
-    const expectedToken = env.EXOTEL_WEBHOOK_SECRET || 'mediquee_exotel_webhook_secret_key';
+    const expectedToken = getExotelConfig().webhookSecret || '';
     return (
+      expectedToken.length > 0 &&
       typeof tokenParam === 'string' &&
       tokenParam.length === expectedToken.length &&
       crypto.timingSafeEqual(Buffer.from(tokenParam), Buffer.from(expectedToken))
@@ -484,7 +485,7 @@ export class ExotelCallService {
       process.env.API_BASE_URL ||
       'https://mediquee.in'
     ).replace(/\/+$/, '');
-    const eventSecret = env.EXOTEL_WEBHOOK_SECRET || 'mediquee_exotel_webhook_secret_key';
+    const eventSecret = getExotelConfig().webhookSecret || '';
     const dialPassthruEventUrl = `${appBaseUrl}/api/v1/exotel/events?token=${encodeURIComponent(eventSecret)}`;
 
     const payload: ExotelCcmConnectResponse = {

@@ -774,22 +774,41 @@ export class PaymentsService {
         });
 
         if (transaction && transaction.status !== 'PAID') {
-          await prisma.paymentTransaction.update({
-            where: { orderId },
-            data: {
-              paymentId: paymentId || transaction.paymentId,
-              status: 'PAID',
-              method
-            }
-          });
+          const paidAmountPaise = Number(paymentEntity?.amount);
+          const paidCurrency = String(paymentEntity?.currency || '').toUpperCase();
+          const expectedAmountPaise = Math.round(transaction.amount * 100);
+          const expectedCurrency = (transaction.currency || 'INR').toUpperCase();
 
-          await this.confirmBookingAfterPayment(
-            transaction.serviceType as ServiceType,
-            transaction.bookingId,
-            { paymentId, orderId, method, amount: transaction.amount }
-          );
+          const amountValid = Number.isFinite(paidAmountPaise) && Math.abs(paidAmountPaise - expectedAmountPaise) <= 5;
+          const currencyValid = !paidCurrency || paidCurrency === expectedCurrency;
 
-          console.log(`[RazorpayWebhook] Successfully confirmed booking #${transaction.bookingId} (${transaction.serviceType}) via ${event}`);
+          if (!amountValid || !currencyValid) {
+            await prisma.paymentTransaction.update({
+              where: { orderId },
+              data: {
+                paymentId: paymentId || transaction.paymentId,
+                status: 'FAILED',
+                failureReason: `Razorpay webhook mismatch (amount=${paidAmountPaise}, currency=${paidCurrency || 'N/A'})`
+              }
+            });
+          } else {
+            await prisma.paymentTransaction.update({
+              where: { orderId },
+              data: {
+                paymentId: paymentId || transaction.paymentId,
+                status: 'PAID',
+                method
+              }
+            });
+
+            await this.confirmBookingAfterPayment(
+              transaction.serviceType as ServiceType,
+              transaction.bookingId,
+              { paymentId, orderId, method, amount: transaction.amount }
+            );
+
+            console.log(`[RazorpayWebhook] Successfully confirmed booking #${transaction.bookingId} (${transaction.serviceType}) via ${event}`);
+          }
         }
       }
     } else if (event === 'payment.failed') {
@@ -1250,6 +1269,10 @@ export class PaymentsService {
     }
 
     // Verify authenticity: either via reverse hash (when supplied) or authoritative verify_payment API call
+    let verifiedAmount: number | undefined =
+      payload?.amount !== undefined && payload?.amount !== '' ? Number(payload.amount) : undefined;
+    const paidCurrency = String(payload?.currency || '').trim().toUpperCase();
+
     if (payload?.hash) {
       const validHash = this.verifyPayuResponseHash(payload);
       if (!validHash) {
@@ -1259,6 +1282,9 @@ export class PaymentsService {
       const s2s = await this.verifyPayuServerTransaction(txnid);
       if (!s2s.verified && (rawStatus === 'success' || rawStatus === 'captured')) {
         throw new Error(s2s.error || 'PayU S2S transaction verification failed');
+      }
+      if (s2s.amount !== undefined) {
+        verifiedAmount = s2s.amount;
       }
     }
 
@@ -1287,27 +1313,47 @@ export class PaymentsService {
 
     if (transaction) {
       if (rawStatus === 'success' || rawStatus === 'captured') {
-        const payMethod = `PAYU_${mode.toUpperCase()}`;
-        if (transaction.status !== 'PAID') {
-          await prisma.paymentTransaction.update({
-            where: { orderId: txnid },
-            data: {
-              paymentId: mihpayid || transaction.paymentId || txnid,
-              status: 'PAID',
-              method: payMethod,
-            },
-          });
+        const expectedCurrency = (transaction.currency || 'INR').toUpperCase();
+        const amountValid =
+          verifiedAmount !== undefined &&
+          Number.isFinite(verifiedAmount) &&
+          Math.abs(verifiedAmount - transaction.amount) <= 0.05;
+        const currencyValid = !paidCurrency || paidCurrency === expectedCurrency;
 
-          await this.confirmBookingAfterPayment(
-            transaction.serviceType as ServiceType,
-            transaction.bookingId,
-            {
-              paymentId: mihpayid || txnid,
-              orderId: txnid,
-              method: payMethod,
-              amount: transaction.amount,
-            }
-          );
+        if (!amountValid || !currencyValid) {
+          if (transaction.status !== 'PAID') {
+            await prisma.paymentTransaction.update({
+              where: { orderId: txnid },
+              data: {
+                paymentId: mihpayid || transaction.paymentId || txnid,
+                status: 'FAILED',
+                failureReason: `PayU webhook mismatch (amount=${verifiedAmount ?? 'missing'}, currency=${paidCurrency || 'N/A'})`,
+              },
+            });
+          }
+        } else {
+          const payMethod = `PAYU_${mode.toUpperCase()}`;
+          if (transaction.status !== 'PAID') {
+            await prisma.paymentTransaction.update({
+              where: { orderId: txnid },
+              data: {
+                paymentId: mihpayid || transaction.paymentId || txnid,
+                status: 'PAID',
+                method: payMethod,
+              },
+            });
+
+            await this.confirmBookingAfterPayment(
+              transaction.serviceType as ServiceType,
+              transaction.bookingId,
+              {
+                paymentId: mihpayid || txnid,
+                orderId: txnid,
+                method: payMethod,
+                amount: transaction.amount,
+              }
+            );
+          }
         }
       } else if (rawStatus === 'failed' || rawStatus === 'failure') {
         if (transaction.status !== 'PAID') {

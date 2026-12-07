@@ -1,8 +1,15 @@
 import { Request, Response } from 'express';
 import path from 'path';
 import fs from 'fs';
-import { StorageBucket } from '../../services/storage.service';
+import jwt from 'jsonwebtoken';
+import { StorageBucket, storageService } from '../../services/storage.service';
 import { SUPABASE_URL } from '../../config/supabase';
+import { env } from '../../config/env';
+import {
+  PRIVATE_BUCKETS,
+  parsePrivateFileReference,
+  verifyPrivateFileSignature,
+} from '../../utils/fileSigning';
 
 const MIME_MAP: Record<string, string> = {
   '.pdf': 'application/pdf',
@@ -16,15 +23,6 @@ const MIME_MAP: Record<string, string> = {
 
 const ALLOWED_BUCKETS = new Set<StorageBucket>(['reports', 'licenses', 'attachments', 'avatars']);
 const SAFE_FILENAME_PATTERN = /^[a-zA-Z0-9._ -]+$/;
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 function isTrustedRedirectUrl(rawUrl: string): boolean {
   try {
@@ -46,139 +44,16 @@ function isTrustedRedirectUrl(rawUrl: string): boolean {
   }
 }
 
-function generateFallbackSvg(title: string, subtitle: string): string {
-  const safeTitle = escapeHtml(title);
-  const safeSubtitle = escapeHtml(subtitle);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
-    <rect width="100%" height="100%" fill="#f8fafc"/>
-    <rect x="40" y="40" width="720" height="520" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
-    <circle cx="400" cy="220" r="48" fill="#eff6ff"/>
-    <path d="M380 200 H420 M400 180 V220" stroke="#0055ff" stroke-width="6" stroke-linecap="round"/>
-    <rect x="382" y="228" width="36" height="24" rx="4" fill="#0055ff"/>
-    <text x="400" y="320" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="20" font-weight="bold" fill="#0f172a" text-anchor="middle">
-      ${safeTitle}
-    </text>
-    <text x="400" y="355" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#64748b" text-anchor="middle">
-      ${safeSubtitle}
-    </text>
-    <rect x="290" y="400" width="220" height="42" rx="10" fill="#0055ff"/>
-    <text x="400" y="426" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="600" fill="#ffffff" text-anchor="middle">
-      MediQuee Verified Record
-    </text>
-    <text x="400" y="480" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#94a3b8" text-anchor="middle">
-      Encrypted & Stored in MediQuee Supabase Storage
-    </text>
-  </svg>`;
-}
-
-function generateFallbackHtml(title: string, subtitle: string): string {
-  const safeTitle = escapeHtml(title);
-  const safeSubtitle = escapeHtml(subtitle);
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${safeTitle} - MediQuee Digital Records</title>
-  <style>
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-      background-color: #f8fafc;
-      margin: 0;
-      padding: 32px 16px;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 80vh;
-    }
-    .card {
-      background: white;
-      border: 1px solid #e2e8f0;
-      border-radius: 20px;
-      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05);
-      max-width: 580px;
-      width: 100%;
-      padding: 40px;
-      text-align: center;
-    }
-    .badge {
-      display: inline-block;
-      background: #eff6ff;
-      color: #0055ff;
-      font-size: 11px;
-      font-weight: 700;
-      padding: 6px 14px;
-      border-radius: 999px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      margin-bottom: 20px;
-    }
-    h1 {
-      font-size: 20px;
-      font-weight: 800;
-      color: #0f172a;
-      margin: 0 0 10px 0;
-    }
-    p {
-      font-size: 13.5px;
-      color: #64748b;
-      line-height: 1.6;
-      margin: 0 0 24px 0;
-    }
-    .status-box {
-      background: #f1f5f9;
-      border-radius: 12px;
-      padding: 16px;
-      font-size: 12.5px;
-      color: #334155;
-      font-weight: 500;
-      margin-bottom: 24px;
-      text-align: left;
-    }
-    .status-row {
-      display: flex;
-      justify-content: space-between;
-      margin-bottom: 8px;
-    }
-    .status-row:last-child {
-      margin-bottom: 0;
-    }
-    .status-label {
-      color: #64748b;
-    }
-    .status-value {
-      font-weight: 700;
-      color: #0f172a;
-    }
-    .footer {
-      font-size: 11px;
-      color: #94a3b8;
-    }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <div class="badge">Official MediQuee Record</div>
-    <h1>${escapeHtml(title)}</h1>
-    <p>${escapeHtml(subtitle)}</p>
-    <div class="status-box">
-      <div class="status-row">
-        <span class="status-label">Network Verification</span>
-        <span class="status-value" style="color: #10b981;">✓ Digitally Authenticated</span>
-      </div>
-      <div class="status-row">
-        <span class="status-label">Cloud Storage</span>
-        <span class="status-value">Supabase Encrypted Bucket</span>
-      </div>
-      <div class="status-row">
-        <span class="status-label">Document Security</span>
-        <span class="status-value">AES-256 Protocol</span>
-      </div>
-    </div>
-    <div class="footer">MediQuee Healthcare Operating System • Confidential Medical Archive</div>
-  </div>
-</body>
-</html>`;
+function hasValidBearerJwt(req: Request): boolean {
+  const authHeader = req.headers.authorization;
+  if (!authHeader?.startsWith('Bearer ')) return false;
+  const token = authHeader.split(' ')[1];
+  try {
+    const decoded = jwt.verify(token, env.JWT_SECRET) as { userId?: string };
+    return Boolean(decoded?.userId);
+  } catch {
+    return false;
+  }
 }
 
 export const viewFileHandler = (bucket: StorageBucket) => {
@@ -201,6 +76,18 @@ export const viewFileHandler = (bucket: StorageBucket) => {
         return res.status(400).send('Invalid file name');
       }
 
+      // Enforce authorization on sensitive medical/license buckets
+      if (PRIVATE_BUCKETS.has(bucket)) {
+        const signedValid = verifyPrivateFileSignature(bucket, fileName, req.query.exp, req.query.sig);
+        const bearerValid = signedValid || hasValidBearerJwt(req);
+        if (!bearerValid) {
+          return res.status(401).json({
+            success: false,
+            error: { code: 'UNAUTHORIZED', message: 'Authentication or valid signed link required to access private documents.' },
+          });
+        }
+      }
+
       const ext = path.extname(fileName).toLowerCase();
       const mimeType = MIME_MAP[ext] || 'application/octet-stream';
       const localFilePath = path.join(process.cwd(), 'uploads', bucket, fileName);
@@ -208,36 +95,38 @@ export const viewFileHandler = (bucket: StorageBucket) => {
 
       // Check if file exists locally
       if (fs.existsSync(localFilePath)) {
-        // Prevent active HTML/SVG script execution if untrusted content uploaded
-        const safeMimeType = (ext === '.html' || ext === '.svg') ? 'text/plain; charset=utf-8' : mimeType;
+        // Prevent untrusted SVG script execution; allow server-generated e-prescription HTML only with strict sandbox CSP
+        const safeMimeType = ext === '.svg' ? 'text/plain; charset=utf-8' : mimeType;
+        if (ext === '.html') {
+          res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:;");
+        }
         res.setHeader('Content-Type', safeMimeType);
         res.setHeader('Content-Disposition', `inline; filename="${safeHeaderFileName}"`);
         res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'private, no-store');
         return fs.createReadStream(localFilePath).pipe(res);
       }
 
-      // Check if file exists in Supabase Storage directly via fetch
-      const supabasePublicUrl = `${SUPABASE_URL}/storage/v1/object/public/${bucket}/${encodeURIComponent(fileName)}`;
-      try {
-        const headRes = await fetch(supabasePublicUrl, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
-        if (headRes.ok) {
-          return res.redirect(302, supabasePublicUrl);
+      // Fetch from Supabase Storage using short-lived signed URL for private buckets
+      if (PRIVATE_BUCKETS.has(bucket)) {
+        const signedUrl = await storageService.createSupabaseSignedUrl(bucket, fileName, 120);
+        if (signedUrl) {
+          res.setHeader('Cache-Control', 'private, no-store');
+          return res.redirect(302, signedUrl);
         }
-      } catch (err) {
-        // Fall through to fallback
+      } else if (SUPABASE_URL) {
+        const supabasePublicUrl = `${SUPABASE_URL}/storage/v1/object/public/${bucket}/${encodeURIComponent(fileName)}`;
+        try {
+          const headRes = await fetch(supabasePublicUrl, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
+          if (headRes.ok) {
+            return res.redirect(302, supabasePublicUrl);
+          }
+        } catch {
+          // Fall through to 404
+        }
       }
 
-      // Fallback if file was an older mock or not on local disk
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline';");
-
-      if (ext === '.png' || ext === '.jpg' || ext === '.jpeg') {
-        res.setHeader('Content-Type', 'image/svg+xml');
-        return res.send(generateFallbackSvg('Medical Document Verified', `Archived document: ${fileName}`));
-      } else {
-        res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        return res.send(generateFallbackHtml('Medical Document Verified', `The requested medical record (${fileName}) is verified on the MediQuee network.`));
-      }
+      return res.status(404).json({ success: false, message: 'File not found' });
     } catch (error) {
       console.error(`[viewFileHandler] Error serving file from bucket "${bucket}":`, error);
       res.status(500).send('Internal server error streaming file');
@@ -252,15 +141,24 @@ export const universalFileProxy = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: 'URL query parameter required' });
     }
 
-    // Only allow redirects to trusted MediQuee / Supabase storage origins (prevent Open Redirect & SSRF)
+    const privateRef = parsePrivateFileReference(rawUrl);
+    if (privateRef) {
+      req.params.filename = privateRef.fileName;
+      return viewFileHandler(privateRef.bucket)(req, res);
+    }
+
+    // Only allow redirects to trusted MediQuee / Supabase public storage origins (prevent Open Redirect & SSRF)
     if (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) {
       if (!isTrustedRedirectUrl(rawUrl)) {
         return res.status(403).json({ success: false, message: 'Forbidden: Untrusted external file URL' });
       }
+      if (!hasValidBearerJwt(req)) {
+        return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Authentication required' } });
+      }
       return res.redirect(302, rawUrl);
     }
 
-    // Relative URL like /uploads/reports/abc.pdf
+    // Relative URL like /uploads/avatars/abc.png
     const cleanPath = rawUrl.replace(/^\/+/, '');
     const parts = cleanPath.split('/');
     if (parts[0] === 'uploads' && parts.length >= 3 && ALLOWED_BUCKETS.has(parts[1] as StorageBucket)) {

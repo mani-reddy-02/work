@@ -8,6 +8,7 @@ import bcrypt from 'bcryptjs';
 import { sendNotification } from '../notifications/notifications.service';
 import { LabBookingType, LabBookingStatus, Role } from '@prisma/client';
 import { storageService } from '../../services/storage.service';
+import { validateUploadedDocument } from '../../utils/fileSigning';
 
 export const createLabBooking = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -685,22 +686,16 @@ export const updateLabBookingStatus = async (req: Request, res: Response, next: 
     // Handle report file upload if provided
     let uploadedFileUrl: string | null = null;
     if (req.body.reportData) {
-      const matches = req.body.reportData.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
+      const matches = req.body.reportData.match(/^data:([A-Za-z0-9.+\/-]+);base64,(.+)$/);
       if (matches && matches.length === 3) {
-        const ALLOWED_MIME: Record<string, string> = {
-          'application/pdf': '.pdf',
-          'image/jpeg': '.jpg',
-          'image/jpg': '.jpg',
-          'image/png': '.png',
-        };
         const rawMime = matches[1].toLowerCase();
-        const extension = ALLOWED_MIME[rawMime];
-        if (!extension) {
-          return res.status(400).json({ success: false, error: { code: 'INVALID_FILE_TYPE', message: 'Only PDF, JPEG, and PNG files are allowed.' } });
-        }
         const fileBuffer = Buffer.from(matches[2], 'base64');
-        const safeFileName = `${crypto.randomUUID()}${extension}`;
-        const uploadResult = await storageService.uploadFile('reports', safeFileName, fileBuffer, rawMime);
+        const validation = validateUploadedDocument(fileBuffer, { mimeType: rawMime });
+        if (!validation.ok) {
+          return res.status(400).json({ success: false, error: { code: 'INVALID_FILE_TYPE', message: validation.message } });
+        }
+        const safeFileName = `${crypto.randomUUID()}${validation.ext}`;
+        const uploadResult = await storageService.uploadFile('reports', safeFileName, fileBuffer, validation.mimeType);
         uploadedFileUrl = uploadResult.fileUrl;
 
         data.reportUrl = uploadedFileUrl;

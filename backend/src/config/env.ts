@@ -13,7 +13,7 @@ const envSchema = z.object({
   WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
   WHATSAPP_BUSINESS_ACCOUNT_ID: z.string().optional(),
   WHATSAPP_API_VERSION: z.string().default('v21.0'),
-  WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().default('mediquee_wa_verify_token_secure'),
+  WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
   WHATSAPP_APP_SECRET: z.string().optional(),
   SUPABASE_URL: z.string().optional(),
   META_WA_PHONE_NUMBER_ID: z.string().optional(),
@@ -39,7 +39,7 @@ const envSchema = z.object({
   EXOTEL_BASE_URL: z.string().optional(),
   EXOTEL_CALLER_ID: z.string().optional(),
   EXOTEL_APP_ID: z.string().optional(),
-  EXOTEL_WEBHOOK_SECRET: z.string().default('mediquee_exotel_webhook_secret_key'),
+  EXOTEL_WEBHOOK_SECRET: z.string().optional(),
   EXOTEL_ENABLE_RECORDING: z.string().default('false'),
   EXOTEL_STATUS_CALLBACK_URL: z.string().optional(),
   // Payment Gateway Selection & Razorpay

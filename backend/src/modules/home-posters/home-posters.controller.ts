@@ -1,6 +1,19 @@
 import { Request, Response } from 'express';
 import { prisma } from '../../config/prisma';
 
+function isSafePosterUrl(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 1000) return false;
+  if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 export const getAdminPosters = async (req: Request, res: Response) => {
   try {
     const { module = 'HOME' } = req.query;
@@ -32,21 +45,28 @@ export const getPublicPosters = async (req: Request, res: Response) => {
 export const createPoster = async (req: Request, res: Response) => {
   try {
     const { imageUrl, buttonAction, isActive, module = 'HOME', position = 'HERO_BANNER', title, description, buttonText, displayOrder } = req.body;
-    
-    const count = await prisma.homePagePoster.count({ where: { module, position } });
+
+    if (imageUrl && !isSafePosterUrl(imageUrl)) {
+      return res.status(400).json({ success: false, message: 'Invalid poster image URL' });
+    }
+    if (buttonAction && !isSafePosterUrl(buttonAction)) {
+      return res.status(400).json({ success: false, message: 'Invalid button action URL' });
+    }
+
+    const count = await prisma.homePagePoster.count({ where: { module: String(module).slice(0, 40), position: String(position).slice(0, 40) } });
     
     const newPoster = await prisma.homePagePoster.create({
       data: {
-        imageUrl: imageUrl || '',
-        buttonAction: buttonAction || '',
-        title: title || null,
-        description: description || null,
-        buttonText: buttonText || null,
-        isActive: isActive !== undefined ? isActive : true,
+        imageUrl: typeof imageUrl === 'string' ? imageUrl.trim() : '',
+        buttonAction: typeof buttonAction === 'string' ? buttonAction.trim() : '',
+        title: typeof title === 'string' ? title.trim().slice(0, 120) || null : null,
+        description: typeof description === 'string' ? description.trim().slice(0, 500) || null : null,
+        buttonText: typeof buttonText === 'string' ? buttonText.trim().slice(0, 60) || null : null,
+        isActive: isActive !== undefined ? Boolean(isActive) : true,
         isDefault: false,
-        module,
-        position,
-        displayOrder: displayOrder !== undefined ? displayOrder : count + 1
+        module: String(module).slice(0, 40),
+        position: String(position).slice(0, 40),
+        displayOrder: displayOrder !== undefined && Number.isInteger(Number(displayOrder)) ? Number(displayOrder) : count + 1
       }
     });
     
@@ -70,12 +90,22 @@ export const updatePoster = async (req: Request, res: Response) => {
     if (displayOrder !== undefined) updateData.displayOrder = displayOrder;
     
     if (!existing.isDefault) {
-      if (imageUrl !== undefined) updateData.imageUrl = imageUrl;
-      if (buttonAction !== undefined) updateData.buttonAction = buttonAction;
-      if (title !== undefined) updateData.title = title;
-      if (description !== undefined) updateData.description = description;
-      if (buttonText !== undefined) updateData.buttonText = buttonText;
-      if (position !== undefined) updateData.position = position;
+      if (imageUrl !== undefined) {
+        if (imageUrl && !isSafePosterUrl(imageUrl)) {
+          return res.status(400).json({ success: false, message: 'Invalid poster image URL' });
+        }
+        updateData.imageUrl = typeof imageUrl === 'string' ? imageUrl.trim() : '';
+      }
+      if (buttonAction !== undefined) {
+        if (buttonAction && !isSafePosterUrl(buttonAction)) {
+          return res.status(400).json({ success: false, message: 'Invalid button action URL' });
+        }
+        updateData.buttonAction = typeof buttonAction === 'string' ? buttonAction.trim() : '';
+      }
+      if (title !== undefined) updateData.title = typeof title === 'string' ? title.trim().slice(0, 120) || null : null;
+      if (description !== undefined) updateData.description = typeof description === 'string' ? description.trim().slice(0, 500) || null : null;
+      if (buttonText !== undefined) updateData.buttonText = typeof buttonText === 'string' ? buttonText.trim().slice(0, 60) || null : null;
+      if (position !== undefined) updateData.position = String(position).slice(0, 40);
     }
     
     const updated = await prisma.homePagePoster.update({

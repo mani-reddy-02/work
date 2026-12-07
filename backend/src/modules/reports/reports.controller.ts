@@ -6,14 +6,7 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import { storageService } from '../../services/storage.service';
 import { AuditLogger } from '../../utils/auditLogger';
-
-const ALLOWED_MIME_TYPES: Record<string, string> = {
-  'application/pdf': '.pdf',
-  'image/jpeg': '.jpg',
-  'image/jpg': '.jpg',
-  'image/png': '.png',
-};
-const MAX_REPORT_FILE_SIZE = 10 * 1024 * 1024; // 10MB limit
+import { signPrivateFileUrl, validateUploadedDocument } from '../../utils/fileSigning';
 
 export const getReports = async (req: Request, res: Response) => {
   try {
@@ -63,25 +56,19 @@ export const uploadReport = async (req: Request, res: Response) => {
     }
 
     const fileBuffer = Buffer.from(matches[2], 'base64');
-    if (fileBuffer.length > MAX_REPORT_FILE_SIZE) {
-      return res.status(400).json({ success: false, message: 'File size exceeds maximum permitted limit of 10MB.' });
-    }
-
-    // Validate MIME type against strict allowlist (PDF, JPEG, PNG only)
-    const mimeType = matches[1].toLowerCase();
-    const extension = ALLOWED_MIME_TYPES[mimeType];
-    if (!extension) {
+    const validation = validateUploadedDocument(fileBuffer, { mimeType: matches[1], fileName: validatedData.fileName });
+    if (!validation.ok) {
       return res.status(400).json({
         success: false,
-        message: 'Invalid file type. Only PDF, JPEG, and PNG medical reports are allowed.',
+        message: validation.message,
       });
     }
 
     // Cryptographically secure random filename
-    const safeFileName = `${crypto.randomUUID()}${extension}`;
+    const safeFileName = `${crypto.randomUUID()}${validation.ext}`;
 
     // Upload to Supabase Storage reports bucket (with local resilient cache)
-    const uploadResult = await storageService.uploadFile('reports', safeFileName, fileBuffer, mimeType);
+    const uploadResult = await storageService.uploadFile('reports', safeFileName, fileBuffer, validation.mimeType);
 
     const newReport = await prisma.patientReport.create({
       data: {
@@ -204,9 +191,9 @@ export const downloadReport = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'Report file not found' });
     }
 
-    // If report is stored in Supabase with full URL, redirect directly
+    // If report points to Supabase or private bucket path, redirect via short-lived signed access URL
     if (report.fileUrl.startsWith('http://') || report.fileUrl.startsWith('https://')) {
-      return res.redirect(report.fileUrl);
+      return res.redirect(signPrivateFileUrl(report.fileUrl, 300));
     }
 
     const fileName = path.basename(report.fileUrl);
@@ -218,8 +205,8 @@ export const downloadReport = async (req: Request, res: Response) => {
       return res.download(localFilePath, fileName);
     }
 
-    // If not on disk, redirect to public Supabase bucket path or serve fallback
-    return res.redirect(`/uploads/reports/${fileName}`);
+    // Redirect via short-lived signed private URL (falls back seamlessly to local or Supabase signed URL)
+    return res.redirect(signPrivateFileUrl(`/uploads/reports/${fileName}`, 300));
   } catch (error) {
     console.error('Error downloading report:', error);
     res.status(500).json({ success: false, message: 'Failed to download report' });

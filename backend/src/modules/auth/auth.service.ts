@@ -7,6 +7,7 @@ import { BusinessType, Role } from '@prisma/client';
 import { resolveCoordinatesForLocation } from '../../utils/geo';
 import { storageService } from '../../services/storage.service';
 import { AuditLogger } from '../../utils/auditLogger';
+import { validateUploadedDocument } from '../../utils/fileSigning';
 
 const DOC_TITLES: Record<string, string> = {
   registrationCertificate: 'Hospital Registration Certificate',
@@ -404,10 +405,13 @@ export class AuthService {
         }
 
         if (fileBuffer) {
+          const validation = validateUploadedDocument(fileBuffer, { mimeType, fileName: originalFileName });
+          if (!validation.ok) {
+            throw new Error(`Invalid verification document (${key}): ${validation.message}`);
+          }
           try {
-            const ext = path.extname(originalFileName) || (mimeType.includes('pdf') ? '.pdf' : '.png');
-            const cleanFileName = `hosp_verif_${hospital.id}_${key}_${Date.now()}${ext}`;
-            const uploadResult = await storageService.uploadFile('licenses', cleanFileName, fileBuffer, mimeType);
+            const cleanFileName = `hosp_verif_${hospital.id}_${key}_${Date.now()}${validation.ext}`;
+            const uploadResult = await storageService.uploadFile('licenses', cleanFileName, fileBuffer, validation.mimeType);
 
             await prisma.hospitalVerification.create({
               data: {

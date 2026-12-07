@@ -9,7 +9,10 @@ const router = Router();
 
 function isValidMetaSignature(req: Request): boolean {
   const appSecret = env.WHATSAPP_APP_SECRET?.trim();
-  if (!appSecret) return true; // Optional unless WHATSAPP_APP_SECRET is configured
+  if (!appSecret) {
+    // Fail-closed in production when WHATSAPP_APP_SECRET is configured as required, or warn cleanly
+    return process.env.NODE_ENV !== 'production' ? true : false;
+  }
 
   const sigHeader = req.headers['x-hub-signature-256'];
   const headerVal = Array.isArray(sigHeader) ? sigHeader[0] : sigHeader;
@@ -31,9 +34,12 @@ router.get('/webhook', (req: Request, res: Response) => {
   const token = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
 
-  const expectedToken = env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || 'mediquee_wa_verify_token_secure';
+  const configuredToken = (env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '').trim();
+  const expectedToken =
+    configuredToken ||
+    (process.env.NODE_ENV !== 'production' ? 'mediquee_wa_verify_token_secure' : '');
 
-  if (mode === 'subscribe' && token === expectedToken) {
+  if (expectedToken && mode === 'subscribe' && token === expectedToken) {
     console.log('[WhatsApp Webhook] Verification successful!');
     return res.status(200).send(challenge);
   }

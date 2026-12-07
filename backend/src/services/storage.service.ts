@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { supabaseClient, SUPABASE_URL } from '../config/supabase';
+import { PRIVATE_BUCKETS } from '../utils/fileSigning';
 
 export type StorageBucket = 'reports' | 'licenses' | 'avatars' | 'attachments';
 
@@ -33,7 +34,7 @@ class StorageService {
 
   /**
    * Upload a file to Supabase Storage bucket with local backup.
-   * Returns the permanent public CDN URL if Supabase is active, or local relative path as fallback.
+   * Public CDN URL is returned only for public buckets (avatars); private medical/license buckets return a canonical /uploads/<bucket>/<file> path served via signed/authenticated proxy.
    */
   async uploadFile(
     bucket: StorageBucket,
@@ -41,15 +42,17 @@ class StorageService {
     fileBuffer: Buffer,
     mimeType?: string
   ): Promise<{ fileUrl: string; fileName: string; isSupabase: boolean; size: number }> {
-    const ext = path.extname(fileName).toLowerCase();
+    const safeFileName = path.basename(fileName).replace(/[^a-zA-Z0-9._ -]/g, '_');
+    const ext = path.extname(safeFileName).toLowerCase();
     const resolvedMime = mimeType || MIME_MAP[ext] || 'application/octet-stream';
+    const isPrivateBucket = PRIVATE_BUCKETS.has(bucket);
 
     // 1. Always write to local storage as resilient persistent cache
     const localBucketDir = path.join(this.localUploadsRoot, bucket);
     if (!fs.existsSync(localBucketDir)) {
       fs.mkdirSync(localBucketDir, { recursive: true });
     }
-    const localFilePath = path.join(localBucketDir, fileName);
+    const localFilePath = path.join(localBucketDir, safeFileName);
     fs.writeFileSync(localFilePath, fileBuffer);
 
     // 2. Upload to Supabase Storage if client is configured
@@ -57,7 +60,7 @@ class StorageService {
       try {
         const { data, error } = await supabaseClient.storage
           .from(bucket)
-          .upload(fileName, fileBuffer, {
+          .upload(safeFileName, fileBuffer, {
             contentType: resolvedMime,
             upsert: true,
           });
@@ -65,16 +68,25 @@ class StorageService {
         if (error) {
           console.error(`[StorageService] Supabase upload error in bucket "${bucket}":`, error.message);
         } else if (data) {
+          if (isPrivateBucket) {
+            return {
+              fileUrl: `/uploads/${bucket}/${safeFileName}`,
+              fileName: safeFileName,
+              isSupabase: true,
+              size: fileBuffer.length,
+            };
+          }
+
           const { data: publicUrlData } = supabaseClient.storage
             .from(bucket)
-            .getPublicUrl(fileName);
+            .getPublicUrl(safeFileName);
 
-          const publicUrl = publicUrlData?.publicUrl || `${SUPABASE_URL}/storage/v1/object/public/${bucket}/${fileName}`;
+          const publicUrl = publicUrlData?.publicUrl || `${SUPABASE_URL}/storage/v1/object/public/${bucket}/${safeFileName}`;
           console.log(`[StorageService] Uploaded to Supabase bucket "${bucket}":`, publicUrl);
 
           return {
             fileUrl: publicUrl,
-            fileName,
+            fileName: safeFileName,
             isSupabase: true,
             size: fileBuffer.length,
           };
@@ -84,15 +96,31 @@ class StorageService {
       }
     }
 
-    // 3. Fallback: Return relative path if Supabase is not configured yet
-    const fallbackUrl = `/uploads/${bucket}/${fileName}`;
-    console.warn(`[StorageService] File saved locally to: ${fallbackUrl}`);
+    // 3. Fallback: Return relative path
+    const fallbackUrl = `/uploads/${bucket}/${safeFileName}`;
     return {
       fileUrl: fallbackUrl,
-      fileName,
+      fileName: safeFileName,
       isSupabase: false,
       size: fileBuffer.length,
     };
+  }
+
+  /**
+   * Generates a short-lived signed download URL from Supabase private storage when available.
+   */
+  async createSupabaseSignedUrl(bucket: StorageBucket, fileName: string, expiresInSec = 120): Promise<string | null> {
+    if (!supabaseClient) return null;
+    try {
+      const safeName = path.basename(fileName);
+      const { data, error } = await supabaseClient.storage
+        .from(bucket)
+        .createSignedUrl(safeName, expiresInSec);
+      if (error || !data?.signedUrl) return null;
+      return data.signedUrl;
+    } catch {
+      return null;
+    }
   }
 
   /**

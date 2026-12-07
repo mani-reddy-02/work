@@ -36,12 +36,14 @@ export const getAdminFaqs = async (req: Request, res: Response) => {
 export const createFaq = async (req: Request, res: Response) => {
   try {
     const { question, answer, isActive = true } = req.body;
+    const cleanQ = typeof question === 'string' ? question.trim() : '';
+    const cleanA = typeof answer === 'string' ? answer.trim() : '';
 
-    if (!question || !String(question).trim()) {
-      return res.status(400).json({ success: false, message: 'Question is required' });
+    if (cleanQ.length < 3 || cleanQ.length > 300) {
+      return res.status(400).json({ success: false, message: 'Question must be between 3 and 300 characters' });
     }
-    if (!answer || !String(answer).trim()) {
-      return res.status(400).json({ success: false, message: 'Answer is required' });
+    if (cleanA.length < 3 || cleanA.length > 2000) {
+      return res.status(400).json({ success: false, message: 'Answer must be between 3 and 2000 characters' });
     }
 
     const currentCount = await prisma.faq.count();
@@ -54,8 +56,8 @@ export const createFaq = async (req: Request, res: Response) => {
 
     const newFaq = await prisma.faq.create({
       data: {
-        question: String(question).trim(),
-        answer: String(answer).trim(),
+        question: cleanQ,
+        answer: cleanA,
         order: currentCount,
         isActive: Boolean(isActive)
       }
@@ -78,11 +80,23 @@ export const updateFaq = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'FAQ not found' });
     }
 
+    const cleanQ = question !== undefined ? (typeof question === 'string' ? question.trim() : '') : undefined;
+    const cleanA = answer !== undefined ? (typeof answer === 'string' ? answer.trim() : '') : undefined;
+    if (cleanQ !== undefined && (cleanQ.length < 3 || cleanQ.length > 300)) {
+      return res.status(400).json({ success: false, message: 'Question must be between 3 and 300 characters' });
+    }
+    if (cleanA !== undefined && (cleanA.length < 3 || cleanA.length > 2000)) {
+      return res.status(400).json({ success: false, message: 'Answer must be between 3 and 2000 characters' });
+    }
+    if (order !== undefined && (!Number.isInteger(Number(order)) || Number(order) < 0 || Number(order) > 100)) {
+      return res.status(400).json({ success: false, message: 'Invalid order value' });
+    }
+
     const updated = await prisma.faq.update({
       where: { id },
       data: {
-        ...(question !== undefined ? { question: String(question).trim() } : {}),
-        ...(answer !== undefined ? { answer: String(answer).trim() } : {}),
+        ...(cleanQ !== undefined ? { question: cleanQ } : {}),
+        ...(cleanA !== undefined ? { answer: cleanA } : {}),
         ...(isActive !== undefined ? { isActive: Boolean(isActive) } : {}),
         ...(order !== undefined ? { order: Number(order) } : {})
       }

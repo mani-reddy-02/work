@@ -113,7 +113,10 @@ export function getExotelConfig(): ExotelConfig {
   const subdomain = cleanEnvValue(env.EXOTEL_SUBDOMAIN || process.env.EXOTEL_SUBDOMAIN) || 'api.exotel.com';
   const callerId = cleanEnvValue(env.EXOTEL_CALLER_ID || process.env.EXOTEL_CALLER_ID) || undefined;
   const appId = cleanEnvValue(env.EXOTEL_APP_ID || process.env.EXOTEL_APP_ID) || undefined;
-  const webhookSecret = cleanEnvValue(env.EXOTEL_WEBHOOK_SECRET || process.env.EXOTEL_WEBHOOK_SECRET) || 'mediquee_exotel_webhook_secret_key';
+  const configuredWebhookSecret = cleanEnvValue(env.EXOTEL_WEBHOOK_SECRET || process.env.EXOTEL_WEBHOOK_SECRET);
+  const webhookSecret =
+    configuredWebhookSecret ||
+    (process.env.NODE_ENV !== 'production' ? 'mediquee_exotel_webhook_secret_key' : '');
   const enableRecording = (cleanEnvValue(env.EXOTEL_ENABLE_RECORDING || process.env.EXOTEL_ENABLE_RECORDING) === 'true');
   const statusCallbackUrl = cleanEnvValue(env.EXOTEL_STATUS_CALLBACK_URL || process.env.EXOTEL_STATUS_CALLBACK_URL) || undefined;
 

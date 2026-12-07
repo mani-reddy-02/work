@@ -7,6 +7,7 @@ import fs from 'fs';
 import { sendNotification } from '../notifications/notifications.service';
 import { calculateHaversineDistanceKm, formatDistanceText, parseGeoParams, getEffectiveCoordinates } from '../../utils/geo';
 import { storageService } from '../../services/storage.service';
+import { validateUploadedDocument, signPrivateFileUrl } from '../../utils/fileSigning';
 
 export const getLaboratories = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -738,28 +739,29 @@ export const uploadLicenseCertificate = async (req: Request, res: Response, next
 
     // Process base64 file data
     let base64Content = fileData;
-    const matches = fileData.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
+    let detectedMime = '';
+    const matches = fileData.match(/^data:([A-Za-z0-9.+\/-]+);base64,(.+)$/);
     if (matches && matches.length === 3) {
+      detectedMime = matches[1];
       base64Content = matches[2];
     }
 
     const fileBuffer = Buffer.from(base64Content, 'base64');
-
-    if (fileBuffer.length > 10 * 1024 * 1024) {
+    const validation = validateUploadedDocument(fileBuffer, { mimeType: detectedMime, fileName });
+    if (!validation.ok) {
       return res.status(400).json({
         success: false,
-        error: { code: 'FILE_TOO_LARGE', message: 'File size must not exceed 10MB' }
+        error: { code: 'INVALID_FILE', message: validation.message }
       });
     }
 
-    const ext = path.extname(fileName).toLowerCase();
-    const safeFileName = `lab-license-${Date.now()}-${fileName.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
-    const uploadResult = await storageService.uploadFile('licenses', safeFileName, fileBuffer);
+    const safeFileName = `lab-license-${crypto.randomUUID()}${validation.ext}`;
+    const uploadResult = await storageService.uploadFile('licenses', safeFileName, fileBuffer, validation.mimeType);
 
     res.status(201).json({
       success: true,
       data: {
-        fileUrl: uploadResult.fileUrl,
+        fileUrl: signPrivateFileUrl(uploadResult.fileUrl),
         fileName: safeFileName,
         size: fileBuffer.length
       }

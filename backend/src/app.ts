@@ -7,6 +7,7 @@ import apiRouter from './routes';
 import { errorHandler } from './middleware/errorHandler';
 import { env } from './config/env';
 import { viewFileHandler, universalFileProxy } from './modules/files/files.controller';
+import { signPrivateUrlsInPayload } from './utils/fileSigning';
 
 const app = express();
 
@@ -123,10 +124,22 @@ app.get('/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+// Sign private document/report/license URLs automatically on authenticated API responses
+const signAuthenticatedFileUrls: express.RequestHandler = (req, res, next) => {
+  const originalJson = res.json.bind(res);
+  res.json = ((body: unknown) => {
+    if ((req as any).user) {
+      return originalJson(signPrivateUrlsInPayload(body));
+    }
+    return originalJson(body);
+  }) as typeof res.json;
+  next();
+};
+
 // API Routes (supports /api/v1, /v1, and /api prefixes)
-app.use('/api/v1', apiRouter);
-app.use('/v1', apiRouter);
-app.use('/api', apiRouter);
+app.use('/api/v1', signAuthenticatedFileUrls, apiRouter);
+app.use('/v1', signAuthenticatedFileUrls, apiRouter);
+app.use('/api', signAuthenticatedFileUrls, apiRouter);
 
 // Global Error Handler
 app.use(errorHandler);
