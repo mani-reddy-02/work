@@ -12,12 +12,14 @@ import {
   selectInsurancePlan,
   getInsuranceLogs,
 } from './insurance.controller';
+import { cachePublicResponse } from '../../utils/responseCache';
 
 const router = Router();
+const cacheInsurance = cachePublicResponse({ prefix: 'public:insurance', ttlMs: 60_000 });
 
 // Public User App endpoint
-router.get('/', getPublicInsurances);
-router.get('/stats', getInsuranceStats);
+router.get('/', cacheInsurance, getPublicInsurances);
+router.get('/stats', cacheInsurance, getInsuranceStats);
 router.post('/:id/select', optionalAuthenticate, selectInsurancePlan);
 
 // Super Admin Management endpoints
@@ -31,6 +33,6 @@ router.put('/admin/:id', authenticate, requireRole([Role.SUPER_ADMIN]), updateIn
 router.delete('/admin/:id', authenticate, requireRole([Role.SUPER_ADMIN]), deleteInsurance);
 
 // General detail lookup
-router.get('/:id', getInsuranceById);
+router.get('/:id', cacheInsurance, getInsuranceById);
 
 export default router;

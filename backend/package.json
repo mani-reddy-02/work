@@ -7,6 +7,7 @@
     "dev": "nodemon --watch src -e ts --exec ts-node --transpile-only src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
+    "loadtest": "node scripts/load-test.mjs",
     "seed:admin": "ts-node prisma/seed-superadmin.ts",
     "seed:permissions": "ts-node prisma/seed-permissions.ts",
     "test": "ts-node src/__tests__/op-booking.test.ts && ts-node src/__tests__/discovery-integration.test.ts && ts-node src/__tests__/lab-workflow-integration.test.ts && ts-node src/__tests__/home-nursing-workflow.test.ts && ts-node src/__tests__/home-sample-collection-workflow.test.ts && ts-node src/__tests__/reports-workflow.test.ts && ts-node src/__tests__/whatsapp-integration.test.ts && ts-node src/__tests__/health-ai-integration.test.ts && ts-node src/__tests__/video-consultation-integration.test.ts && ts-node src/__tests__/security-auth-audit.test.ts",

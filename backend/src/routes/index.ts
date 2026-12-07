@@ -37,6 +37,7 @@ import callsRoutes from '../modules/exotel/exotel.routes';
 import paymentsRoutes from '../modules/payments/payments.routes';
 import { prisma } from '../config/prisma';
 import { authenticate, requireRole } from '../middleware/auth';
+import { invalidateCatalogOnMutation, withSingleflightCache } from '../utils/responseCache';
 
 const router = Router();
 
@@ -47,38 +48,45 @@ router.get('/health', (req, res) => {
 
 router.get('/health/db', async (req, res) => {
   try {
-    await prisma.$queryRaw`SELECT 1`;
-    res.json({ success: true, message: 'Database is healthy' });
+    const { data, cacheState } = await withSingleflightCache('health:db', 5000, async () => {
+      await prisma.$queryRaw`SELECT 1`;
+      return { success: true, message: 'Database is healthy' };
+    });
+    res.setHeader('X-Cache', cacheState);
+    res.json(data);
   } catch (error) {
-    res.status(500).json({ success: false, message: 'Database connection failed' });
+    res.status(503).json({ success: false, message: 'Database connection failed' });
   }
 });
+
+// Invalidate public catalog caches automatically when admin/hospital/catalog resources mutate
+const invalidatePublicCatalog = invalidateCatalogOnMutation('public:');
 
 // API Routes
 router.use('/auth', authRoutes);
 router.use('/users', usersRoutes);
-router.use('/departments', departmentsRoutes);
-router.use('/staff', staffRoutes);
+router.use('/departments', invalidatePublicCatalog, departmentsRoutes);
+router.use('/staff', invalidatePublicCatalog, staffRoutes);
 router.use('/permissions', permissionsRoutes);
 router.use('/admin/finance', adminFinanceRoutes);
-router.use('/admin', adminRoutes);
+router.use('/admin', invalidatePublicCatalog, adminRoutes);
 router.use('/public', publicRoutes);
 router.use('/reference', referenceRoutes);
 router.use('/hospital/bookings', bookingRoutes);
 router.use('/hospital/dashboard', dashboardRoutes);
 router.use('/hospital/analytics', dashboardRoutes);
 router.use('/hospital/payouts', payoutsRoutes);
-router.use('/hospital/profile', hospitalProfileRoutes);
-router.use('/hospital/lab-tests', authenticate, requireRole(['HOSPITAL_ADMIN', 'LAB_ADMIN', 'SUPER_ADMIN']), labTestsRoutes);
+router.use('/hospital/profile', invalidatePublicCatalog, hospitalProfileRoutes);
+router.use('/hospital/lab-tests', authenticate, requireRole(['HOSPITAL_ADMIN', 'LAB_ADMIN', 'SUPER_ADMIN']), invalidatePublicCatalog, labTestsRoutes);
 router.use('/hospital', hospitalRequestsRoutes);
-router.use('/diseases', diseasesRoutes);
+router.use('/diseases', invalidatePublicCatalog, diseasesRoutes);
 router.use('/hospitals', hospitalsRoutes);
-router.use('/doctors', doctorsRoutes);
-router.use('/doctor', doctorsRoutes);
+router.use('/doctors', invalidatePublicCatalog, doctorsRoutes);
+router.use('/doctor', invalidatePublicCatalog, doctorsRoutes);
 router.use('/appointments', appointmentsRoutes);
 router.use('/user/bookings/op', appointmentsRoutes);
 router.use('/user/bookings', userBookingsRoutes);
-router.use('/laboratories', laboratoriesRoutes);
+router.use('/laboratories', invalidatePublicCatalog, laboratoriesRoutes);
 router.use('/lab-tests', require('./../modules/laboratories/public-user-labs.routes').default);
 router.use('/lab-bookings', labBookingsRoutes);
 router.use('/home-nursing', homeNursingRoutes);
@@ -89,13 +97,13 @@ router.use('/home-sample-collection', homeSampleRoutes); // Requests endpoints (
 router.use('/reports', reportsRoutes);
 router.use('/clinical', clinicalRoutes);
 router.use('/notifications', notificationsRoutes);
-router.use('/home-posters', homePostersRoutes);
-router.use('/faqs', faqsRoutes);
+router.use('/home-posters', invalidatePublicCatalog, homePostersRoutes);
+router.use('/faqs', invalidatePublicCatalog, faqsRoutes);
 router.use('/whatsapp', whatsappRoutes);
 router.use('/health-ai', healthAiRoutes);
 router.use('/video', videoRoutes);
-router.use('/insurance', insuranceRoutes);
-router.use('/insurances', insuranceRoutes);
+router.use('/insurance', invalidatePublicCatalog, insuranceRoutes);
+router.use('/insurances', invalidatePublicCatalog, insuranceRoutes);
 router.use('/reviews', reviewsRoutes);
 router.use('/exotel', callsRoutes);
 router.use('/calls', callsRoutes);

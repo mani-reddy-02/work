@@ -40,13 +40,16 @@ router.put('/me/availability', authenticate, requireRole(['DOCTOR', 'SUPER_ADMIN
 import { updateDoctorPresence, getDoctorPresence } from '../clinical/clinical.controller';
 import { updatePresenceSchema } from '../clinical/clinical.schema';
 import { validateRequest } from '../../middleware/validate';
+import { cachePublicResponse } from '../../utils/responseCache';
 router.get('/presence', authenticate, requireRole(['DOCTOR', 'SUPER_ADMIN']), getDoctorPresence);
 router.patch('/presence', authenticate, requireRole(['DOCTOR', 'SUPER_ADMIN']), validateRequest(updatePresenceSchema), updateDoctorPresence);
 
+const cacheDoctors = cachePublicResponse({ prefix: 'public:doctors', ttlMs: 30_000 });
+
 // Public doctor discovery & dynamic slot query routes
-router.get('/', getDoctors);
+router.get('/', cacheDoctors, getDoctors);
 router.get('/:id/available-slots', getDoctorAvailableSlots);
 router.get('/:id/availability', getDoctorAvailableSlots);
-router.get('/:id', getDoctorById);
+router.get('/:id', cacheDoctors, getDoctorById);
 
 export default router;

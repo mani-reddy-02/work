@@ -11,13 +11,15 @@ import {
   deleteDepartment 
 } from './departments.controller';
 import { createDepartmentSchema, updateDepartmentSchema } from './departments.schema';
+import { cachePublicResponse } from '../../utils/responseCache';
 
 const router = Router();
+const cacheDepartments = cachePublicResponse({ prefix: 'public:departments', ttlMs: 30_000, skipIfAuthorized: true });
 
 // Public / Discovery routes (optional authentication populates tenant scope when token is provided)
-router.get('/', optionalAuthenticate, getDepartments);
-router.get('/:id', getDepartmentById);
-router.get('/:id/doctors', getDepartmentDoctors);
+router.get('/', cacheDepartments, optionalAuthenticate, getDepartments);
+router.get('/:id', cacheDepartments, getDepartmentById);
+router.get('/:id/doctors', cacheDepartments, getDepartmentDoctors);
 
 // Protected hospital admin mutation routes
 router.post('/', authenticate, requirePermission('departments.create'), validateRequest(createDepartmentSchema), createDepartment);

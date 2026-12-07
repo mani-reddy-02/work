@@ -9,11 +9,12 @@ import {
   deleteFaq,
   reorderFaqs
 } from './faqs.controller';
+import { cachePublicResponse } from '../../utils/responseCache';
 
 const router = Router();
 
 // Public route for User App
-router.get('/', getPublicFaqs);
+router.get('/', cachePublicResponse({ prefix: 'public:faqs', ttlMs: 60_000 }), getPublicFaqs);
 
 // Super Admin Management routes
 router.get('/admin', authenticate, requireRole([Role.SUPER_ADMIN]), getAdminFaqs);

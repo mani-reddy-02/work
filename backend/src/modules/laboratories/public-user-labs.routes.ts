@@ -6,14 +6,16 @@ import {
   getLaboratoryAvailability,
   getPublicLabTestById
 } from './public-user-labs.controller';
+import { cachePublicResponse } from '../../utils/responseCache';
 
 const router = Router();
+const cacheLabCatalog = cachePublicResponse({ prefix: 'public:lab-tests', ttlMs: 30_000 });
 
-router.get('/', getPublicLabTests);
-router.get('/categories', getPublicLabCategories);
-router.get('/health-concerns', getPublicLabCategories); // Reusing for now
+router.get('/', cacheLabCatalog, getPublicLabTests);
+router.get('/categories', cacheLabCatalog, getPublicLabCategories);
+router.get('/health-concerns', cacheLabCatalog, getPublicLabCategories); // Reusing for now
 router.get('/laboratories/:laboratoryId/availability', getLaboratoryAvailability);
-router.get('/:id', getPublicLabTestById);
-router.get('/:id/laboratories', getEligibleLaboratories);
+router.get('/:id', cacheLabCatalog, getPublicLabTestById);
+router.get('/:id/laboratories', cacheLabCatalog, getEligibleLaboratories);
 
 export default router;

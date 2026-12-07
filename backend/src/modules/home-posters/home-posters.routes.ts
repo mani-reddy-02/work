@@ -10,11 +10,12 @@ import {
   deletePoster, 
   reorderPosters 
 } from './home-posters.controller';
+import { cachePublicResponse } from '../../utils/responseCache';
 
 const router = Router();
 
 // Public route for user app
-router.get('/', getPublicPosters);
+router.get('/', cachePublicResponse({ prefix: 'public:home-posters', ttlMs: 60_000 }), getPublicPosters);
 
 // Admin routes
 router.get('/admin', authenticate, requireRole([Role.SUPER_ADMIN]), getAdminPosters);

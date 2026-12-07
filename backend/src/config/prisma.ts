@@ -4,14 +4,40 @@ import { PrismaClient } from '@prisma/client';
 
 const connectionString = process.env.DATABASE_URL;
 
+function resolvePoolMax(urlString?: string): number {
+  const configuredMax = Number(process.env.DB_POOL_MAX);
+  if (Number.isFinite(configuredMax) && configuredMax > 0) {
+    return configuredMax;
+  }
+
+  if (urlString) {
+    try {
+      const parsed = new URL(urlString);
+      // Supabase Session Pooler (:5432 on pooler.supabase.com) caps total active server
+      // connections strictly (~15 on smaller tiers). Staying <=10 prevents MaxClientsInSessionMode.
+      // Switching to Transaction Pooler (:6543?pgbouncer=true) allows higher concurrency safely.
+      if (parsed.hostname.includes('pooler.supabase.com') && parsed.port === '5432') {
+        return 10;
+      }
+    } catch {
+      // Fallback to default below
+    }
+  }
+
+  return 20;
+}
+
+const connTimeoutMs = Number(process.env.DB_CONN_TIMEOUT_MS) || 10000;
+
 const pool = new Pool({
   connectionString,
   ssl: {
     rejectUnauthorized: false
   },
-  max: 20,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 30000,
+  max: resolvePoolMax(connectionString),
+  idleTimeoutMillis: 15000,
+  connectionTimeoutMillis: connTimeoutMs,
+  query_timeout: connTimeoutMs,
   keepAlive: true,
   keepAliveInitialDelayMillis: 10000
 });

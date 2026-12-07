@@ -15,8 +15,10 @@ import {
 import { authenticate, optionalAuthenticate } from '../../middleware/auth';
 import { validateRequest } from '../../middleware/validate';
 import { createHospitalLabSchema } from './laboratories.schema';
+import { cachePublicResponse } from '../../utils/responseCache';
 
 const router = Router();
+const cacheLabs = cachePublicResponse({ prefix: 'public:laboratories', ttlMs: 30_000 });
 
 // Protected hospital lab routes
 router.post('/upload-license', optionalAuthenticate, uploadLicenseCertificate);
@@ -27,9 +29,9 @@ router.get('/me/availability', authenticate, getMyLaboratoryAvailability);
 router.put('/me/availability', authenticate, updateMyLaboratoryAvailability);
 
 // Public discovery routes
-router.get('/', getLaboratories);
-router.get('/:id', getLaboratoryById);
-router.get('/:id/tests', getLaboratoryTests);
+router.get('/', cacheLabs, getLaboratories);
+router.get('/:id', cacheLabs, getLaboratoryById);
+router.get('/:id/tests', cacheLabs, getLaboratoryTests);
 router.get('/:id/availability', getLaboratoryAvailability);
 
 router.put('/:id/availability', authenticate, updateLaboratoryAvailability);

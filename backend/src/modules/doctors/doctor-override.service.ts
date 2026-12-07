@@ -1,5 +1,6 @@
 import { prisma } from '../../config/prisma';
 import { Role } from '@prisma/client';
+import { invalidateCachePrefixes } from '../../utils/responseCache';
 
 /**
  * Automatically clears inactiveUntil & inactiveReason for any doctor whose
@@ -28,6 +29,10 @@ export async function checkAndExpireDoctorOverrides(doctorId?: string): Promise<
         overrideUpdatedBy: null
       }
     });
+
+    if (result.count > 0) {
+      invalidateCachePrefixes('public:doctors', 'public:diseases', 'public:hospitals');
+    }
 
     return result.count;
   } catch (error) {
