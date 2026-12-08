@@ -8,6 +8,7 @@ import { sendNotification } from '../notifications/notifications.service';
 import { calculateHaversineDistanceKm, formatDistanceText, parseGeoParams, getEffectiveCoordinates } from '../../utils/geo';
 import { storageService } from '../../services/storage.service';
 import { validateUploadedDocument, signPrivateFileUrl } from '../../utils/fileSigning';
+import { enforceHospitalAccess } from '../../utils/tenantAuth';
 
 export const getLaboratories = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -882,10 +883,13 @@ export const updateLaboratoryAvailability = async (req: Request, res: Response, 
     const id = req.params.id as string;
     const { schedules } = req.body; // array of schedules
 
-    // Validate if lab exists
+    // Validate if lab exists and enforce tenant ownership (uniform 404 + denial log)
     const lab = await prisma.lab.findUnique({ where: { id } });
     if (!lab) {
-      return res.status(404).json({ success: false, error: 'Lab not found' });
+      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Lab not found' } });
+    }
+    if (!enforceHospitalAccess(req, res, lab.hospitalId, { resource: 'Lab', resourceId: id, label: 'Lab' })) {
+      return;
     }
 
     // Delete existing schedules for this lab

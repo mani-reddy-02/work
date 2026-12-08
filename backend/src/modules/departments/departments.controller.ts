@@ -4,6 +4,7 @@ import { Role, Prisma } from '@prisma/client';
 import path from 'path';
 import fs from 'fs';
 import { calculateHaversineDistanceKm, formatDistanceText, parseGeoParams, getEffectiveCoordinates } from '../../utils/geo';
+import { enforceHospitalAccess } from '../../utils/tenantAuth';
 
 const UPLOADS_DIR = path.join(__dirname, '../../../../uploads/icons');
 if (!fs.existsSync(UPLOADS_DIR)) {
@@ -270,7 +271,10 @@ export const updateDepartment = async (req: Request, res: Response, next: NextFu
     const { name, description, icon, isActive, status } = req.body;
 
     const department = await prisma.department.findUnique({ where: { id: String(id) } });
-    if (!department || department.hospitalId !== hospitalId) return res.status(404).json({ success: false, error: { message: 'Not found' } });
+    if (!department) return res.status(404).json({ success: false, error: { message: 'Not found' } });
+    if (!enforceHospitalAccess(req, res, department.hospitalId, { resource: 'Department', resourceId: String(id), label: 'Department' })) {
+      return;
+    }
 
     const iconUrl = processIcon(icon);
     const activeFlag = isActive !== undefined ? isActive : (status ? status === 'active' : undefined);
@@ -293,8 +297,11 @@ export const deleteDepartment = async (req: Request, res: Response, next: NextFu
     const hospitalId = req.user!.hospitalId;
     const { id } = req.params;
     const department = await prisma.department.findUnique({ where: { id: String(id) } });
-    if (!department || department.hospitalId !== hospitalId) {
+    if (!department) {
       return res.status(404).json({ success: false, error: { message: 'Department not found' } });
+    }
+    if (!enforceHospitalAccess(req, res, department.hospitalId, { resource: 'Department', resourceId: String(id), label: 'Department' })) {
+      return;
     }
     await prisma.department.delete({ where: { id: String(id) } });
     res.json({ success: true, message: 'Deleted' });

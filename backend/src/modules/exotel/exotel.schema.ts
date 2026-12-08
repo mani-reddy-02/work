@@ -20,8 +20,10 @@ export const bookingCallHistoryParamSchema = z.object({
   }),
 });
 
+export const ALLOWED_EXOTEL_HOSTS = ['api.exotel.com', 'api.in.exotel.com'] as const;
+
 export const verifyHostQuerySchema = z.object({
   query: z.object({
-    subdomain: z.string().optional(),
+    subdomain: z.enum(ALLOWED_EXOTEL_HOSTS).optional(),
   }),
 });

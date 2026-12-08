@@ -703,7 +703,10 @@ const MyBookings = () => {
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
-                            window.open(booking.labRecord!.reportUrl, '_blank');
+                            const url = String(booking.labRecord?.reportUrl || '').trim();
+                            if (/^https?:\/\//i.test(url) || url.startsWith('/')) {
+                              window.open(url, '_blank', 'noopener,noreferrer');
+                            }
                           }}
                           className="flex items-center gap-1 font-bold text-[11px] px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer"
                           title="Download official laboratory report"

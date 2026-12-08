@@ -76,14 +76,13 @@ export const viewFileHandler = (bucket: StorageBucket) => {
         return res.status(400).send('Invalid file name');
       }
 
-      // Enforce authorization on sensitive medical/license buckets
+      // Enforce signed-URL authorization on sensitive medical/license buckets
       if (PRIVATE_BUCKETS.has(bucket)) {
         const signedValid = verifyPrivateFileSignature(bucket, fileName, req.query.exp, req.query.sig);
-        const bearerValid = signedValid || hasValidBearerJwt(req);
-        if (!bearerValid) {
+        if (!signedValid) {
           return res.status(401).json({
             success: false,
-            error: { code: 'UNAUTHORIZED', message: 'Authentication or valid signed link required to access private documents.' },
+            error: { code: 'UNAUTHORIZED', message: 'Valid signed link required to access private documents.' },
           });
         }
       }

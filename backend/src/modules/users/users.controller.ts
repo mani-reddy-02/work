@@ -360,8 +360,11 @@ export const changePassword = async (req: Request, res: Response, next: NextFunc
     const userId = req.user!.id;
     const { currentPassword, newPassword } = req.body;
 
-    if (!currentPassword || !newPassword) {
-      return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Current and new password are required' } });
+    if (!currentPassword || typeof newPassword !== 'string' || newPassword.length < 8) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'BAD_REQUEST', message: 'Current password and a new password of at least 8 characters are required' }
+      });
     }
 
     const user = await prisma.user.findUnique({ where: { id: userId } });

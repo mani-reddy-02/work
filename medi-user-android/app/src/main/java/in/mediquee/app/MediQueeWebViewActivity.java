@@ -24,6 +24,21 @@ public class MediQueeWebViewActivity extends ComponentActivity {
 
     private WebView webView;
 
+    private static boolean isAllowedHost(String host) {
+        if (host == null || host.isEmpty()) {
+            return false;
+        }
+        String normalized = host.toLowerCase(java.util.Locale.ROOT);
+        return isExactOrSubdomain(normalized, "mediquee.in")
+                || isExactOrSubdomain(normalized, "razorpay.com")
+                || isExactOrSubdomain(normalized, "payu.in")
+                || isExactOrSubdomain(normalized, "payubiz.in");
+    }
+
+    private static boolean isExactOrSubdomain(String host, String domain) {
+        return host.equals(domain) || host.endsWith("." + domain);
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -50,8 +65,7 @@ public class MediQueeWebViewActivity extends ComponentActivity {
                 }
                 String scheme = uri.getScheme();
                 if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
-                    String host = uri.getHost();
-                    if (host != null && (host.endsWith("mediquee.in") || host.contains("razorpay.com") || host.endsWith("payu.in") || host.endsWith("payubiz.in"))) {
+                    if (isAllowedHost(uri.getHost())) {
                         return false;
                     }
                 }
@@ -80,7 +94,7 @@ public class MediQueeWebViewActivity extends ComponentActivity {
         getOnBackPressedDispatcher().addCallback(this, backCallback);
 
         String url = getIntent().getStringExtra(EXTRA_URL);
-        if (url == null || !url.startsWith("https://")) {
+        if (url == null || !url.startsWith("https://") || !isAllowedHost(Uri.parse(url).getHost())) {
             url = DEFAULT_URL;
         }
         webView.loadUrl(url);

@@ -75,7 +75,17 @@ export class ExotelClient {
    */
   public static async verifyApiHost(subdomainOverride?: string): Promise<ExotelHostVerificationResult> {
     const config = getExotelConfig();
-    const targetHost = (subdomainOverride || config.subdomain || 'api.exotel.com').trim();
+    const targetHost = (subdomainOverride || config.subdomain || 'api.exotel.com').trim().toLowerCase();
+    const ALLOWED_HOSTS = new Set(['api.exotel.com', 'api.in.exotel.com']);
+
+    if (!ALLOWED_HOSTS.has(targetHost)) {
+      return {
+        testedHost: targetHost,
+        isVerified: false,
+        statusCode: 400,
+        error: 'Unsupported Exotel API host. Allowed hosts: api.exotel.com, api.in.exotel.com.',
+      };
+    }
     
     if (!config.accountSid || !config.apiKey || !config.apiToken) {
       return {

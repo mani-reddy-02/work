@@ -596,6 +596,32 @@ const DepartmentBooking: React.FC = () => {
 
   };
 
+  // Release any abandoned PayU checkout draft when returning via browser Back / bfcache
+  useEffect(() => {
+    let active = true;
+    const releaseAndRefresh = () => {
+      paymentApi.cleanupAbandonedPayuCheckout().then((released) => {
+        if (active && released && selectedDoctor) {
+          loadDoctorSlots(selectedDoctor.id, selectedDate.isoDate, consultationType);
+        }
+      });
+    };
+
+    releaseAndRefresh();
+
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setIsSubmitting(false);
+      }
+      releaseAndRefresh();
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => {
+      active = false;
+      window.removeEventListener('pageshow', handlePageShow);
+    };
+  }, [selectedDoctor?.id, selectedDate.isoDate, consultationType]);
+
 
 
   // Handle Date Change
@@ -697,6 +723,7 @@ const DepartmentBooking: React.FC = () => {
 
 
     // 1. Revalidate Availability before confirming to prevent double-booking
+    await paymentApi.cleanupAbandonedPayuCheckout();
 
     try {
 
@@ -791,6 +818,7 @@ const DepartmentBooking: React.FC = () => {
             onFailure: (errMsg) => {
               setSubmissionError(`Payment not completed: ${errMsg}. You can retry or complete the payment.`);
               setIsSubmitting(false);
+              loadDoctorSlots(selectedDoctor.id, selectedDate.isoDate, consultationType);
             }
           });
           return;

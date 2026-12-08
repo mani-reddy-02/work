@@ -94,10 +94,14 @@ yarn-error.log*
 uploads/
 */uploads/
 
-# Audit Dumps
+# Audit Dumps & Database Backups
 admin_pages_audit.json
 backend/db_inventory.json
 backend/table_columns.json
+*.sql
+*.dump
+*_backup.sql
+dispatch_report.json
 
 # Agent tools
 .agents/

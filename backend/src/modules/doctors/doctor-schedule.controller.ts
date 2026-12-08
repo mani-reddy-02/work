@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../config/prisma';
 import { Role } from '@prisma/client';
 import { checkAndExpireDoctorOverrides } from './doctor-override.service';
+import { extractOptionalUserId } from '../../middleware/auth';
 
 const DEFAULT_DAYS = [
   'Monday',
@@ -258,7 +259,11 @@ export const getDoctorAvailableSlots = async (req: Request, res: Response, next:
       allSlots = [];
     }
 
-    // Fetch existing active bookings for this doctor on this day
+    const requesterUserId = extractOptionalUserId(req);
+    const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
+
+    // Fetch confirmed bookings + very recent active checkouts by *other* users.
+    // Never hide a slot for the caller's own unpaid PENDING draft or stale >2m abandoned checkouts.
     const existingBookings = await prisma.oPBooking.findMany({
       where: {
         doctorId,
@@ -266,9 +271,14 @@ export const getDoctorAvailableSlots = async (req: Request, res: Response, next:
           gte: startOfDay,
           lte: endOfDay
         },
-        status: {
-          not: 'CANCELLED'
-        }
+        OR: [
+          { status: { notIn: ['CANCELLED', 'PENDING'] } },
+          {
+            status: 'PENDING',
+            createdAt: { gte: twoMinutesAgo },
+            ...(requesterUserId ? { patientId: { not: requesterUserId } } : {})
+          }
+        ]
       },
       select: {
         timeSlot: true

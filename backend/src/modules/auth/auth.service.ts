@@ -248,12 +248,27 @@ export class AuthService {
       throw new Error('User with this email or phone already exists');
     }
 
-    // Verify WhatsApp OTP if provided
+    // Enforce WhatsApp OTP verification for hospital/lab registration phone
+    const { WhatsAppOtpService } = await import('../whatsapp/whatsapp-otp.service');
     if (payload.account?.otp) {
-      const { WhatsAppOtpService } = await import('../whatsapp/whatsapp-otp.service');
       const verifyResult = await WhatsAppOtpService.verifyOtp(payload.account.phone, payload.account.otp.trim(), { allowAlreadyVerified: true });
       if (!verifyResult.valid) {
         throw new Error(verifyResult.message || 'Invalid or expired WhatsApp OTP');
+      }
+    } else {
+      const cleanPhone = payload.account.phone.replace(/\D/g, '').slice(-10);
+      const fifteenMinsAgo = new Date(Date.now() - 15 * 60 * 1000);
+      const verifiedOtp = await prisma.whatsAppOtp.findFirst({
+        where: {
+          phone: cleanPhone,
+          verified: true,
+          createdAt: { gt: fifteenMinsAgo },
+          expiresAt: { not: new Date(0) },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (!verifiedOtp) {
+        throw new Error('WhatsApp phone verification (OTP) is required before completing registration');
       }
     }
 

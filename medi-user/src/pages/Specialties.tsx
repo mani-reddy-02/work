@@ -374,6 +374,36 @@ const Specialties = () => {
     }
   }, [view, selectedDisease, doctorSearch, consultationTypeQuery, userLocation.latitude, userLocation.longitude, userLocation.radiusKm, showAllRegardlessOfDistance]);
 
+  // Release any abandoned PayU checkout draft when returning via browser Back / bfcache
+  useEffect(() => {
+    let active = true;
+    const handleReturnFromPayment = (event?: PageTransitionEvent) => {
+      if (event?.persisted) {
+        setIsSubmitting(false);
+      }
+      paymentApi.cleanupAbandonedPayuCheckout().then((released) => {
+        if (active && released && view === 'SELECT_SLOT' && selectedDoctor?.id) {
+          const queryDate = selectedDateIso || new Date().toISOString().split('T')[0];
+          const slotType = isVideo ? 'VIDEO' : 'OP';
+          opAppointmentApi.fetchDoctorAvailability(selectedDoctor.id, queryDate, slotType).then((res) => {
+            if (active && res.success && res.data) {
+              setIsDoctorAvailable(res.data.isAvailable !== false);
+              setAllSlots(res.data.allSlots || []);
+              setAvailableSlots(res.data.availableSlots || []);
+            }
+          }).catch(() => {});
+        }
+      });
+    };
+
+    handleReturnFromPayment();
+    window.addEventListener('pageshow', handleReturnFromPayment);
+    return () => {
+      active = false;
+      window.removeEventListener('pageshow', handleReturnFromPayment);
+    };
+  }, [view, selectedDoctor?.id, selectedDateIso, isVideo]);
+
   // Step 3: Fetch real doctor availability when selecting slot
   useEffect(() => {
     if (view === 'SELECT_SLOT' && selectedDoctor?.id) {
@@ -382,7 +412,10 @@ const Specialties = () => {
       const queryDate = selectedDateIso || new Date().toISOString().split('T')[0];
       const slotType = isVideo ? 'VIDEO' : 'OP';
 
-      opAppointmentApi.fetchDoctorAvailability(selectedDoctor.id, queryDate, slotType).then((res) => {
+      paymentApi.cleanupAbandonedPayuCheckout()
+        .catch(() => false)
+        .then(() => opAppointmentApi.fetchDoctorAvailability(selectedDoctor.id, queryDate, slotType))
+        .then((res) => {
         if (active) {
           setIsSlotsLoading(false);
           if (res.success && res.data) {
@@ -534,6 +567,7 @@ const Specialties = () => {
     setBookingError('');
 
     try {
+      await paymentApi.cleanupAbandonedPayuCheckout();
       const targetDate = selectedDateIso || new Date().toISOString().split('T')[0];
       const docFee = selectedDoctor?.consultationFee !== undefined && selectedDoctor?.consultationFee !== null
         ? Number(selectedDoctor.consultationFee)
@@ -594,6 +628,15 @@ const Specialties = () => {
             setBookingError(`Payment failed or cancelled: ${errMsg}`);
             showNotification(`Payment failed: ${errMsg}`);
             setIsSubmitting(false);
+            if (selectedDoctor?.id) {
+              const slotType = isVideo ? 'VIDEO' : 'OP';
+              opAppointmentApi.fetchDoctorAvailability(selectedDoctor.id, targetDate, slotType).then((r) => {
+                if (r.success && r.data) {
+                  setAllSlots(r.data.allSlots || []);
+                  setAvailableSlots(r.data.availableSlots || []);
+                }
+              }).catch(() => {});
+            }
           }
         });
         return;

@@ -3,6 +3,7 @@ import { prisma } from '../../config/prisma';
 import { Role, BusinessType } from '@prisma/client';
 import { checkAndExpireDoctorOverrides, computeDoctorLiveStatus } from './doctor-override.service';
 import { calculateHaversineDistanceKm, formatDistanceText, parseGeoParams, getEffectiveCoordinates } from '../../utils/geo';
+import { extractOptionalUserId } from '../../middleware/auth';
 
 const ALL_TIME_SLOTS = [
   '09:00 AM',
@@ -469,7 +470,8 @@ export const getDoctorAvailability = async (req: Request, res: Response, next: N
       currentMinutes += slotDuration;
     }
 
-    const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
+    const requesterUserId = extractOptionalUserId(req);
+    const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
 
     // Fetch existing active bookings for this doctor on this day
     const existingBookings = await prisma.oPBooking.findMany({
@@ -481,7 +483,11 @@ export const getDoctorAvailability = async (req: Request, res: Response, next: N
         },
         OR: [
           { status: { notIn: ['CANCELLED', 'PENDING'] } },
-          { status: 'PENDING', createdAt: { gte: tenMinutesAgo } }
+          {
+            status: 'PENDING',
+            createdAt: { gte: twoMinutesAgo },
+            ...(requesterUserId ? { patientId: { not: requesterUserId } } : {})
+          }
         ]
       },
       select: {

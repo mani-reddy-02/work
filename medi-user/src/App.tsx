@@ -4,6 +4,7 @@ import { useAuth } from './lib/auth';
 import { PreferencesProvider } from './lib/PreferencesContext';
 import Translator from './components/Translator';
 import Layout from './components/Layout';
+import RouteSeo from './components/RouteSeo';
 import SplashScreen from './components/SplashScreen';
 import { scrollToTop } from './utils/scroll';
 
@@ -103,6 +104,7 @@ function App() {
       {showSplash && <SplashScreen onComplete={handleSplashComplete} />}
       <Translator />
       <BrowserRouter>
+        <RouteSeo />
         <ScrollToTop />
         <Suspense fallback={<PageLoader />}>
           <Routes>

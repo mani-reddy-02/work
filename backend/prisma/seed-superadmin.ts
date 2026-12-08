@@ -4,8 +4,11 @@ import bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 
 async function main() {
-  const email = 'admin@mediquee.com';
-  const plainPassword = 'Admin@123456';
+  const email = (process.env.SEED_ADMIN_EMAIL || 'admin@mediquee.com').trim();
+  const plainPassword = process.env.SEED_ADMIN_PASSWORD;
+  if (!plainPassword || plainPassword.length < 12) {
+    throw new Error('SEED_ADMIN_PASSWORD environment variable (min 12 chars) is required to seed Super Admin.');
+  }
   const passwordHash = await bcrypt.hash(plainPassword, 10);
 
   const admin = await prisma.user.upsert({
@@ -29,7 +32,6 @@ async function main() {
   console.log('Super Admin seeded successfully:');
   console.log(`Email: ${admin.email}`);
   console.log(`Role: ${admin.role}`);
-  console.log(`Password: ${plainPassword}`);
 }
 
 main()

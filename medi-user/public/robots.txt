@@ -28,6 +28,7 @@ Disallow: /profile
 Disallow: /family
 Disallow: /notifications
 Disallow: /video-consultation/
+Disallow: /payment/
 Disallow: /api/
 
 # AI Search & Retrieval Crawlers (Encouraged for Citations & GEO)
@@ -67,6 +68,7 @@ Disallow: /profile
 Disallow: /family
 Disallow: /notifications
 Disallow: /video-consultation/
+Disallow: /payment/
 Disallow: /api/
 
 # Sitemap Index

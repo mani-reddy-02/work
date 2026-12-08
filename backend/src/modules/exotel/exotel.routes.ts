@@ -94,7 +94,7 @@ router.get('/webhook', webhookHandler);
  * 8. Verify API Host connectivity without placing real calls
  * Restricted to Admins
  */
-router.get('/verify-host', authenticate, requireRole(['SUPER_ADMIN', 'HOSPITAL_ADMIN']), validateRequest(verifyHostQuerySchema), verifyHostHandler);
+router.get('/verify-host', authenticate, requireRole(['SUPER_ADMIN']), validateRequest(verifyHostQuerySchema), verifyHostHandler);
 
 /**
  * 9. Safe Configuration Health Check

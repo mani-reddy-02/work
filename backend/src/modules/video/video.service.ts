@@ -492,12 +492,28 @@ export class VideoService {
       whereClause = { booking: { patientId: userId } };
     } else if (userRole === Role.DOCTOR) {
       whereClause = { booking: { doctorId: userId } };
-    } else if (userRole === Role.HOSPITAL_ADMIN) {
+    } else if (userRole === Role.SUPER_ADMIN) {
+      whereClause = {};
+    } else if (
+      userRole === Role.HOSPITAL_ADMIN ||
+      userRole === Role.NURSE ||
+      userRole === Role.RECEPTIONIST ||
+      userRole === Role.LAB_ADMIN
+    ) {
       const user = await prisma.user.findUnique({
         where: { id: userId },
         select: { hospitalId: true },
       });
-      whereClause = { booking: { hospitalId: user?.hospitalId } };
+      if (!user?.hospitalId) {
+        const err: any = new Error('Forbidden: hospital association required');
+        err.statusCode = 403;
+        throw err;
+      }
+      whereClause = { booking: { hospitalId: user.hospitalId } };
+    } else {
+      const err: any = new Error('Forbidden');
+      err.statusCode = 403;
+      throw err;
     }
 
     const records = await prisma.videoConsultation.findMany({

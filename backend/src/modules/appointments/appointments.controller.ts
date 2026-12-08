@@ -212,9 +212,55 @@ export const createAppointment = async (req: Request, res: Response, next: NextF
          throw { status: 400, code: 'BAD_REQUEST', message: 'Invalid time slot for the selected consultation type' };
       }
 
-      const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
+      // Release any prior unpaid PENDING draft(s) for this same patient on this day
+      // (so backing out at payment screen never blocks re-selecting the same or another slot)
+      const patientPendingDrafts = await tx.oPBooking.findMany({
+        where: {
+          patientId,
+          appointmentDate: {
+            gte: startOfDay,
+            lte: endOfDay
+          },
+          status: 'PENDING'
+        },
+        select: { id: true }
+      });
 
-      // 8a. Double-booking check: same user (ignore stale abandoned PENDING attempts > 10 mins old)
+      if (patientPendingDrafts.length > 0) {
+        const draftIds = patientPendingDrafts.map((d) => d.id);
+        const paidDrafts = await tx.paymentTransaction.findMany({
+          where: {
+            bookingId: { in: draftIds },
+            status: 'PAID'
+          },
+          select: { bookingId: true }
+        });
+        const paidDraftSet = new Set(paidDrafts.map((p) => p.bookingId));
+        const unpaidDraftIds = draftIds.filter((draftId) => !paidDraftSet.has(draftId));
+
+        if (unpaidDraftIds.length > 0) {
+          await tx.paymentTransaction.updateMany({
+            where: {
+              bookingId: { in: unpaidDraftIds },
+              status: 'CREATED'
+            },
+            data: {
+              status: 'CANCELLED',
+              failureReason: 'Superseded by new slot selection'
+            }
+          });
+          await tx.oPBooking.deleteMany({
+            where: {
+              id: { in: unpaidDraftIds },
+              status: 'PENDING'
+            }
+          });
+        }
+      }
+
+      const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
+
+      // 8a. Double-booking check: same user (confirmed bookings only, unpaid PENDING drafts were cleared above)
       const existingUserConflict = await tx.oPBooking.findFirst({
         where: {
           patientId,
@@ -226,14 +272,9 @@ export const createAppointment = async (req: Request, res: Response, next: NextF
             gte: startOfDay,
             lte: endOfDay
           },
-          AND: [
-            {
-              OR: [
-                { status: { notIn: ['CANCELLED', 'PENDING'] } },
-                { status: 'PENDING', createdAt: { gte: tenMinutesAgo } }
-              ]
-            }
-          ]
+          status: {
+            notIn: ['CANCELLED', 'PENDING']
+          }
         }
       });
 
@@ -261,7 +302,7 @@ export const createAppointment = async (req: Request, res: Response, next: NextF
             {
               OR: [
                 { status: { notIn: ['CANCELLED', 'PENDING'] } },
-                { status: 'PENDING', createdAt: { gte: tenMinutesAgo } }
+                { status: 'PENDING', createdAt: { gte: twoMinutesAgo } }
               ]
             }
           ]
@@ -1152,7 +1193,7 @@ export const rescheduleAppointment = async (req: Request, res: Response, next: N
         doctorId: booking.doctorId,
         OR: [{ timeSlot: timeSlot }, { slotTime: timeSlot }],
         appointmentDate: { gte: startOfDay, lte: endOfDay },
-        status: { notIn: ['CANCELLED'] },
+        status: { notIn: ['CANCELLED', 'PENDING'] },
       },
     });
 

@@ -679,7 +679,12 @@ const BookingDetails = () => {
               <div className="pt-2 pb-4 space-y-3">
                 {labBooking.reportUrl && (
                   <button
-                    onClick={() => window.open(labBooking.reportUrl, '_blank')}
+                    onClick={() => {
+                      const url = String(labBooking.reportUrl || '').trim();
+                      if (/^https?:\/\//i.test(url) || url.startsWith('/')) {
+                        window.open(url, '_blank', 'noopener,noreferrer');
+                      }
+                    }}
                     className="w-full bg-emerald-600 text-white font-semibold py-3.5 rounded-2xl shadow-lg shadow-emerald-600/30 hover:bg-emerald-700 transition-colors text-sm flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <FileText className="w-5 h-5" />

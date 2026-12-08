@@ -40,8 +40,11 @@ router.get('/webhook', (req: Request, res: Response) => {
     (process.env.NODE_ENV !== 'production' ? 'mediquee_wa_verify_token_secure' : '');
 
   if (expectedToken && mode === 'subscribe' && token === expectedToken) {
+    if (typeof challenge !== 'string' || !/^[0-9A-Za-z_-]{1,128}$/.test(challenge)) {
+      return res.sendStatus(400);
+    }
     console.log('[WhatsApp Webhook] Verification successful!');
-    return res.status(200).send(challenge);
+    return res.status(200).type('text/plain').send(challenge);
   }
 
   console.warn('[WhatsApp Webhook] Verification failed. Token mismatch.');

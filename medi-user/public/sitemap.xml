@@ -3,7 +3,7 @@
   <!-- Homepage -->
   <url>
     <loc>https://mediquee.in/</loc>
-    <lastmod>2026-11-08</lastmod>
+    <lastmod>2026-12-07</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
@@ -67,9 +67,27 @@
   </url>
   <url>
     <loc>https://mediquee.in/services/bmi</loc>
-    <lastmod>2026-11-08</lastmod>
+    <lastmod>2026-12-07</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://mediquee.in/ai</loc>
+    <lastmod>2026-12-07</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://mediquee.in/medicines</loc>
+    <lastmod>2026-12-07</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://mediquee.in/help</loc>
+    <lastmod>2026-12-07</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
   </url>
 
   <!-- Legal, Pricing & Patient Trust -->

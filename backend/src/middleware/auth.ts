@@ -8,6 +8,22 @@ export interface JwtPayload {
   userId: string;
 }
 
+/**
+ * Extracts and verifies the userId from a Bearer JWT if present,
+ * returning null when unauthenticated or invalid (never throws).
+ */
+export function extractOptionalUserId(req: Request): string | null {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader?.startsWith('Bearer ')) return null;
+    const token = authHeader.split(' ')[1];
+    const decoded = jwt.verify(token, env.JWT_SECRET) as JwtPayload;
+    return decoded?.userId || null;
+  } catch {
+    return null;
+  }
+}
+
 // Track failed administrative authorization attempts for throttling
 const failedAuthAttempts = new Map<string, { count: number; firstAttempt: number }>();
 

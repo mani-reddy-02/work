@@ -353,7 +353,7 @@ async function main() {
       CREATE POLICY "public_read_objects" ON storage.objects
       FOR SELECT
       TO anon, authenticated
-      USING (bucket_id IN ('reports', 'licenses', 'avatars', 'attachments'));
+      USING (bucket_id IN ('avatars'));
     `);
     await prisma.$executeRawUnsafe(`
       CREATE POLICY "admin_all_objects" ON storage.objects

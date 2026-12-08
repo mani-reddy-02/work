@@ -51,7 +51,8 @@ export const streamNotifications = async (req: Request, res: Response) => {
       dbUser.hospitalId &&
       dbUser.role !== Role.PATIENT &&
       dbUser.role !== Role.SUPER_ADMIN &&
-      dbUser.hospital?.verificationStatus !== 'APPROVED'
+      dbUser.hospital?.verificationStatus !== 'APPROVED' &&
+      dbUser.hospital?.verificationStatus !== 'VERIFIED'
     ) {
       res.status(403).json({ success: false, error: { code: 'ACCOUNT_PENDING_VERIFICATION', message: 'Hospital verification pending' } });
       return;

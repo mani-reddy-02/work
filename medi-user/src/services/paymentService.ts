@@ -203,6 +203,26 @@ export const paymentApi = {
   },
 
   /**
+   * 4c. Releases an abandoned PayU Hosted checkout draft if the user hit Browser Back
+   * or returned to a booking screen without passing through /payment/status.
+   */
+  async cleanupAbandonedPayuCheckout(): Promise<boolean> {
+    try {
+      const raw = sessionStorage.getItem(PENDING_PAYU_STORAGE_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      sessionStorage.removeItem(PENDING_PAYU_STORAGE_KEY);
+      if (parsed?.serviceType && parsed?.bookingId) {
+        await this.cancelPendingBooking(parsed.serviceType, parsed.bookingId);
+        return true;
+      }
+    } catch {
+      // Non-blocking cleanup
+    }
+    return false;
+  },
+
+  /**
    * 5. Helper to submit a signed PayU Hosted POST checkout form
    */
   submitPayuHostedForm(actionUrl: string, fields: Record<string, string>): void {

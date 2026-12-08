@@ -4,6 +4,7 @@ import { Role, BusinessType } from '@prisma/client';
 import path from 'path';
 import fs from 'fs';
 import { calculateHaversineDistanceKm, formatDistanceText, parseGeoParams, getEffectiveCoordinates } from '../../utils/geo';
+import { enforceHospitalAccess } from '../../utils/tenantAuth';
 
 const UPLOADS_DIR = path.join(__dirname, '../../../../uploads/icons');
 if (!fs.existsSync(UPLOADS_DIR)) {
@@ -282,6 +283,12 @@ export const createDisease = async (req: Request, res: Response, next: NextFunct
     const { departmentId, name, description, icon, isActive } = req.body;
     if (!departmentId || !name) return res.status(400).json({ success: false, error: { message: 'Missing required fields' } });
 
+    const department = await prisma.department.findUnique({ where: { id: String(departmentId) } });
+    if (!department) return res.status(404).json({ success: false, error: { message: 'Department not found' } });
+    if (!enforceHospitalAccess(req, res, department.hospitalId, { resource: 'Department', resourceId: String(departmentId), label: 'Department' })) {
+      return;
+    }
+
     const existing = await prisma.disease.findFirst({ where: { departmentId, name: { equals: name, mode: 'insensitive' } } });
     if (existing) return res.status(409).json({ success: false, error: { message: 'Disease already exists' } });
 
@@ -297,6 +304,15 @@ export const updateDisease = async (req: Request, res: Response, next: NextFunct
   try {
     const { id } = req.params;
     const { name, description, icon, isActive } = req.body;
+
+    const existing = await prisma.disease.findUnique({
+      where: { id: id as string },
+      include: { department: { select: { hospitalId: true } } },
+    });
+    if (!existing) return res.status(404).json({ success: false, error: { message: 'Disease not found' } });
+    if (!enforceHospitalAccess(req, res, existing.department.hospitalId, { resource: 'Disease', resourceId: String(id), label: 'Disease' })) {
+      return;
+    }
     
     const iconUrl = processIcon(icon);
     const disease = await prisma.disease.update({
@@ -314,6 +330,14 @@ export const updateDisease = async (req: Request, res: Response, next: NextFunct
 
 export const deleteDisease = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const existing = await prisma.disease.findUnique({
+      where: { id: req.params.id as string },
+      include: { department: { select: { hospitalId: true } } },
+    });
+    if (!existing) return res.status(404).json({ success: false, error: { message: 'Disease not found' } });
+    if (!enforceHospitalAccess(req, res, existing.department.hospitalId, { resource: 'Disease', resourceId: String(req.params.id), label: 'Disease' })) {
+      return;
+    }
     await prisma.disease.delete({ where: { id: req.params.id as string } });
     res.json({ success: true, message: 'Deleted' });
   } catch (error) { next(error); }

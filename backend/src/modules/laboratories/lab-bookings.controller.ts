@@ -713,8 +713,15 @@ export const updateLabBookingStatus = async (req: Request, res: Response, next: 
         });
       }
     } else if (req.body.reportUrl) {
-      uploadedFileUrl = req.body.reportUrl;
-      data.reportUrl = req.body.reportUrl;
+      const rawReportUrl = String(req.body.reportUrl).trim();
+      if (!(/^https?:\/\//i.test(rawReportUrl) || rawReportUrl.startsWith('/'))) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_REPORT_URL', message: 'Report URL must use http(s) or a relative upload path.' },
+        });
+      }
+      uploadedFileUrl = rawReportUrl;
+      data.reportUrl = rawReportUrl;
       data.reportUploadedAt = new Date();
 
       await prisma.patientReport.create({
@@ -724,7 +731,7 @@ export const updateLabBookingStatus = async (req: Request, res: Response, next: 
           hospital: booking.bookingType === 'HOME_COLLECTION' ? (booking.collectionAddress || 'Home Collection') : booking.hospital.name, 
           date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
           status: 'Normal',
-          fileUrl: req.body.reportUrl,
+          fileUrl: rawReportUrl,
         }
       });
     }
