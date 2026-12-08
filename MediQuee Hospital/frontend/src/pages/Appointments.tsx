@@ -61,15 +61,26 @@ export function Appointments() {
     { id: 'home_nursing', label: 'Home Nursing' },
   ];
 
-  // Dynamic 14-day date strip starting from today
+  const formatDateIST = (dateInput: Date | string) => {
+    const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
+    if (isNaN(d.getTime())) return '';
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(d);
+  };
+
+  // Dynamic 14-day date strip starting from today in IST
   const today = new Date();
-  const todayIso = today.toISOString().split('T')[0];
+  const todayIso = formatDateIST(today);
   const dates = Array.from({ length: 14 }).map((_, i) => {
     const d = new Date(today);
     d.setDate(today.getDate() + i);
-    const iso = d.toISOString().split('T')[0];
-    const dayStr = i === 0 ? 'Today' : d.toLocaleDateString('en-US', { weekday: 'short' });
-    const dateStr = `${d.getDate()} ${d.toLocaleDateString('en-US', { month: 'short' })}`;
+    const iso = formatDateIST(d);
+    const dayStr = i === 0 ? 'Today' : d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'Asia/Kolkata' });
+    const dateStr = d.toLocaleDateString('en-US', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
     return { iso, date: dateStr, day: dayStr };
   });
 
@@ -114,7 +125,7 @@ export function Appointments() {
           patientPhone: b.patientPhone,
           time: parts[0] || '10:00',
           period: parts[1] || 'AM',
-          date: (b.appointmentDate || '').split('T')[0],
+          date: formatDateIST(b.appointmentDate) || (b.appointmentDate || '').split('T')[0],
           type: b.opType || b.condition?.name || 'Walk-In',
           doctor: b.doctor?.name || 'Assigned Doctor',
           status: b.status || 'WAITING',
@@ -151,7 +162,7 @@ export function Appointments() {
       const mappedLab: Appointment[] = (labRes?.data || []).map((b: any) => {
         const isHome = b.bookingType === 'HOME_COLLECTION';
         const testName = b.items?.[0]?.labTest?.platformTest?.name || (isHome ? 'Home Sample Collection' : 'Diagnostic Lab Test');
-        const dateStr = b.collectionDate ? b.collectionDate.split('T')[0] : b.createdAt.split('T')[0];
+        const dateStr = formatDateIST(b.collectionDate || b.createdAt);
         const timeSlot = b.collectionTimeSlot || '10:00 AM';
         const timeParts = timeSlot.trim().split(' ');
 
@@ -184,9 +195,6 @@ export function Appointments() {
         };
       }).filter((b: Appointment) => {
         if (targetDate === 'upcoming') {
-          if (b.isNursing && ['CONFIRMED', 'ASSIGNED', 'IN_PROGRESS'].includes(b.status)) {
-            return true;
-          }
           return b.date >= todayIso && b.status !== 'CANCELLED';
         }
         if (targetDate === 'all') return true;
@@ -338,6 +346,9 @@ export function Appointments() {
     if (selectedDate === 'upcoming') {
       return `Upcoming ${serviceText}`;
     }
+    if (selectedDate === 'all') {
+      return `All ${serviceText}`;
+    }
     if (selectedDate === todayIso) {
       return `Today's ${serviceText}`;
     }
@@ -379,9 +390,12 @@ export function Appointments() {
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case 'CONFIRMED': return 'bg-emerald-50 text-emerald-500';
-      case 'PENDING': return 'bg-[#EBF5FF] text-[#1B5DF1]';
-      case 'IN_CONSULTATION': return 'bg-blue-50 text-blue-600';
+      case 'CONFIRMED': return 'bg-emerald-50 text-emerald-600';
+      case 'PENDING':
+      case 'REQUESTED': return 'bg-[#EBF5FF] text-[#1B5DF1]';
+      case 'IN_CONSULTATION':
+      case 'IN_PROGRESS':
+      case 'ASSIGNED': return 'bg-blue-50 text-blue-600';
       case 'REPORT_READY': return 'bg-amber-100 text-amber-800 border border-amber-300';
       case 'COMPLETED': return 'bg-[#0A1A3D] text-white';
       case 'CANCELLED': return 'bg-red-50 text-red-500';
@@ -497,12 +511,12 @@ export function Appointments() {
               title="Select custom date from calendar"
               className={cn(
                 "flex items-center justify-center w-[52px] h-[52px] rounded-[16px] flex-shrink-0 active:scale-95 transition-all shadow-[0_2px_8px_rgba(0,0,0,0.02)] border",
-                selectedDate !== 'upcoming' && !dates.some(d => d.iso === selectedDate)
+                selectedDate !== 'upcoming' && selectedDate !== 'all' && !dates.some(d => d.iso === selectedDate)
                   ? "bg-[#1B5DF1] text-white border-[#1B5DF1] shadow-md shadow-[#1B5DF1]/20"
                   : "bg-surface border-border text-[#0A1A3D] hover:bg-gray-50 hover:border-gray-300"
               )}
             >
-              <Calendar className={cn("w-5 h-5", selectedDate !== 'upcoming' && !dates.some(d => d.iso === selectedDate) ? "text-white" : "text-primary")} />
+              <Calendar className={cn("w-5 h-5", selectedDate !== 'upcoming' && selectedDate !== 'all' && !dates.some(d => d.iso === selectedDate) ? "text-white" : "text-primary")} />
             </button>
           </div>
 
@@ -520,8 +534,21 @@ export function Appointments() {
               <span className={cn("text-[10px] font-semibold leading-tight", selectedDate === 'upcoming' ? "text-[#EBF5FF]" : "text-muted/70")}>All Dates</span>
             </button>
 
+            <button 
+              onClick={() => setSelectedDate('all')}
+              className={cn(
+                "flex flex-col items-center justify-center min-w-[66px] h-[52px] rounded-[16px] flex-shrink-0 transition-all active:scale-95 px-3 border",
+                selectedDate === 'all' 
+                  ? "bg-[#1B5DF1] text-white shadow-lg shadow-[#1B5DF1]/30 border-[#1B5DF1]" 
+                  : "bg-surface border-border text-[#0A1A3D] hover:bg-gray-50"
+              )}
+            >
+              <span className={cn("text-[13px] font-bold leading-tight", selectedDate === 'all' ? "text-white" : "text-[#0A1A3D]")}>All</span>
+              <span className={cn("text-[10px] font-semibold leading-tight", selectedDate === 'all' ? "text-[#EBF5FF]" : "text-muted/70")}>History</span>
+            </button>
+
             {/* Custom picked date pill if not in standard 14 dates */}
-            {selectedDate !== 'upcoming' && !dates.some(d => d.iso === selectedDate) && (
+            {selectedDate !== 'upcoming' && selectedDate !== 'all' && !dates.some(d => d.iso === selectedDate) && (
               <button 
                 onClick={() => setSelectedDate(selectedDate)}
                 className="flex flex-col items-center justify-center min-w-[76px] h-[52px] rounded-[16px] flex-shrink-0 transition-all active:scale-95 px-3 border bg-[#1B5DF1] text-white shadow-lg shadow-[#1B5DF1]/30 border-[#1B5DF1]"
@@ -828,12 +855,25 @@ export function Appointments() {
                   ))}
                 </motion.div>
               ) : (
-                <motion.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="py-12">
+                <motion.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="py-12 flex flex-col items-center gap-3">
                   <EmptyState 
                     icon={Search}
                     title="No Patients Found"
-                    description="Try adjusting your filters or search query."
+                    description={
+                      selectedDate === 'upcoming'
+                        ? "No upcoming bookings match the current filter. Completed visits from past dates are in All History."
+                        : "Try adjusting your filters or search query."
+                    }
                   />
+                  {selectedDate === 'upcoming' && (
+                    <button
+                      onClick={() => setSelectedDate('all')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#1B5DF1] border border-blue-200 text-xs font-bold transition-colors active:scale-95 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Show All Dates (History)</span>
+                    </button>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>

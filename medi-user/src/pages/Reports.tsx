@@ -64,7 +64,9 @@ const Reports = () => {
   const getFileUrl = (url?: string) => {
     if (!url) return '';
     if (url.startsWith('http://') || url.startsWith('https://')) return url;
-    const backendBase = (import.meta as any).env.VITE_API_URL?.replace('/api/v1', '') || 'http://localhost:5000';
+    const configuredBase = (import.meta as any).env.VITE_API_URL?.replace(/\/api\/v1\/?$/, '');
+    const isMediqueeProd = typeof window !== 'undefined' && /^([a-z0-9-]+\.)?mediquee\.in$/i.test(window.location.hostname);
+    const backendBase = configuredBase || (isMediqueeProd ? 'https://api.mediquee.in' : '');
     return `${backendBase}${url.startsWith('/') ? '' : '/'}${url}`;
   };
 
@@ -541,8 +543,9 @@ Verified Digital Health Record • MediQuee Healthcare Network
       {previewReport && (() => {
         const fileUrl = (previewReport as any).fileUrl;
         const fullUrl = getFileUrl(fileUrl);
-        const isPdf = fileUrl ? fileUrl.toLowerCase().endsWith('.pdf') : false;
-        const isImage = fileUrl ? (fileUrl.toLowerCase().endsWith('.png') || fileUrl.toLowerCase().endsWith('.jpg') || fileUrl.toLowerCase().endsWith('.jpeg')) : false;
+        const cleanFilePath = fileUrl ? fileUrl.split('?')[0].toLowerCase() : '';
+        const isPdf = cleanFilePath.endsWith('.pdf');
+        const isImage = cleanFilePath.endsWith('.png') || cleanFilePath.endsWith('.jpg') || cleanFilePath.endsWith('.jpeg');
 
         return (
           <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 md:p-6 z-50 animate-in fade-in duration-200">

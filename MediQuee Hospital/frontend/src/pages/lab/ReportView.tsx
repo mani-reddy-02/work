@@ -4,6 +4,7 @@ import { ArrowLeft, Download, Share2, User, FlaskConical, FileText, Upload, Prin
 import { motion } from "framer-motion"
 import { StatusBadge } from "@/components/lab/LabUI"
 import { labApi } from "@/services/labApi"
+import { API_URL } from "@/services/apiConfig"
 import { useToast } from "@/context/ToastContext"
 import { cn } from "@/lib/utils"
 
@@ -87,9 +88,8 @@ export function ReportView() {
   const reportDate = booking.updatedAt ? new Date(booking.updatedAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Today'
   const bookingDate = booking.createdAt ? new Date(booking.createdAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Today'
 
-  const apiBase = (import.meta as any).env.VITE_API_URL?.replace('/api/v1', '') || 'http://localhost:5000'
   const reportFileUrl = booking.reportUrl
-    ? (booking.reportUrl.startsWith('http') ? booking.reportUrl : `${apiBase}${booking.reportUrl.startsWith('/') ? '' : '/'}${booking.reportUrl}`)
+    ? (booking.reportUrl.startsWith('http') ? booking.reportUrl : `${API_URL}${booking.reportUrl.startsWith('/') ? '' : '/'}${booking.reportUrl}`)
     : null
   const isPdf = reportFileUrl ? reportFileUrl.toLowerCase().includes('.pdf') : false
 

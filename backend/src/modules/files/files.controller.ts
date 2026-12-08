@@ -24,6 +24,20 @@ const MIME_MAP: Record<string, string> = {
 const ALLOWED_BUCKETS = new Set<StorageBucket>(['reports', 'licenses', 'attachments', 'avatars']);
 const SAFE_FILENAME_PATTERN = /^[a-zA-Z0-9._ -]+$/;
 
+function resolveLocalUploadPath(bucket: StorageBucket, fileName: string): string | null {
+  const candidates = [
+    path.join(process.cwd(), 'uploads', bucket, fileName),
+    path.resolve(__dirname, '../../../uploads', bucket, fileName),
+    path.resolve(__dirname, '../../../../uploads', bucket, fileName),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 function isTrustedRedirectUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
@@ -89,15 +103,21 @@ export const viewFileHandler = (bucket: StorageBucket) => {
 
       const ext = path.extname(fileName).toLowerCase();
       const mimeType = MIME_MAP[ext] || 'application/octet-stream';
-      const localFilePath = path.join(process.cwd(), 'uploads', bucket, fileName);
+      const localFilePath = resolveLocalUploadPath(bucket, fileName);
       const safeHeaderFileName = fileName.replace(/["\r\n]/g, '');
 
+      // Allow verified MediQuee web portals (e.g. https://mediquee.in embedding https://api.mediquee.in) to preview reports/licenses in iframes
+      res.removeHeader('X-Frame-Options');
+
       // Check if file exists locally
-      if (fs.existsSync(localFilePath)) {
+      if (localFilePath) {
         // Prevent untrusted SVG script execution; allow server-generated e-prescription HTML only with strict sandbox CSP
         const safeMimeType = ext === '.svg' ? 'text/plain; charset=utf-8' : mimeType;
+        const frameAncestors = "frame-ancestors 'self' https://mediquee.in https://*.mediquee.in http://localhost:* http://127.0.0.1:*";
         if (ext === '.html') {
-          res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:;");
+          res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; ${frameAncestors};`);
+        } else {
+          res.setHeader('Content-Security-Policy', `${frameAncestors};`);
         }
         res.setHeader('Content-Type', safeMimeType);
         res.setHeader('Content-Disposition', `inline; filename="${safeHeaderFileName}"`);

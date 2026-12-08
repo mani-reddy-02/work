@@ -454,6 +454,111 @@ export const createAppointment = async (req: Request, res: Response, next: NextF
   }
 };
 
+const calculateAgeFromDob = (dob?: Date | string | null): number | null => {
+  if (!dob) return null;
+  const d = new Date(dob);
+  if (isNaN(d.getTime())) return null;
+  const age = new Date().getFullYear() - d.getFullYear();
+  return age > 0 && age < 125 ? age : null;
+};
+
+const formatDateIST = (date?: Date | string | null): string => {
+  if (!date) return '';
+  const d = typeof date === 'string' ? new Date(date) : date;
+  if (isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+};
+
+const fetchHospitalPatientHistory = async (
+  hospitalId: string,
+  patientId?: string | null,
+  patientPhone?: string | null,
+  patientName?: string | null
+) => {
+  const identityConditions: any[] = [];
+  if (patientId) identityConditions.push({ patientId });
+  if (patientPhone) identityConditions.push({ patientPhone });
+  if (patientName) identityConditions.push({ patientName: { equals: patientName, mode: 'insensitive' } });
+
+  if (identityConditions.length === 0) {
+    return { pastBookings: [], prescriptions: [], doctorLabOrders: [], pastVisits: [] };
+  }
+
+  const pastBookings = await prisma.oPBooking.findMany({
+    where: {
+      hospitalId,
+      OR: identityConditions
+    },
+    include: {
+      doctor: { select: { id: true, name: true, designation: true, avatar: true, specialization: true } },
+      department: { select: { id: true, name: true } },
+      condition: { select: { id: true, name: true } },
+      vitals: true,
+      prescription: { include: { items: true } },
+      labOrders: {
+        include: {
+          test: { include: { platformTest: true } }
+        }
+      }
+    },
+    orderBy: { appointmentDate: 'desc' }
+  });
+
+  const prescriptions = pastBookings
+    .filter((b: any) => b.prescription)
+    .map((b: any) => ({
+      id: b.prescription.id,
+      bookingId: b.id,
+      date: formatDateIST(b.appointmentDate),
+      doctor: b.doctor?.name || 'Doctor',
+      diagnosis: b.prescription.diagnosis,
+      clinicalNotes: b.prescription.clinicalNotes,
+      generalAdvice: b.prescription.generalAdvice,
+      followUpDate: b.prescription.followUpDate,
+      suggestPhysicalFollowUp: b.prescription.suggestPhysicalFollowUp,
+      physicalFollowUpReason: b.prescription.physicalFollowUpReason,
+      items: b.prescription.items || []
+    }));
+
+  const doctorLabOrders = pastBookings.flatMap((b: any) =>
+    (b.labOrders || []).map((lo: any) => ({
+      id: lo.id,
+      bookingId: b.id,
+      bookingDate: formatDateIST(b.appointmentDate),
+      doctorName: b.doctor?.name || 'Doctor',
+      testId: lo.testId,
+      testName: lo.test?.platformTest?.name || 'Diagnostic Lab Investigation',
+      category: lo.test?.platformTest?.specimenType || 'General Lab',
+      price: lo.test?.price || 0,
+      createdAt: lo.createdAt
+    }))
+  );
+
+  const pastVisits = (pastBookings as any[]).map(v => ({
+    id: v.id,
+    date: formatDateIST(v.appointmentDate),
+    time: v.slotTime || v.timeSlot || '10:00 AM',
+    doctor: v.doctor?.name || 'Doctor',
+    department: v.department?.name || 'General Medicine',
+    diagnosis: v.prescription?.diagnosis || v.condition?.name || v.opType || 'General Consultation',
+    reason: v.reason || undefined,
+    opType: v.opType || 'OP Visit',
+    status: v.status,
+    fee: v.fee,
+    hasVitals: !!v.vitals,
+    vitals: v.vitals || null,
+    hasPrescription: !!v.prescription,
+    prescription: v.prescription || null
+  }));
+
+  return { pastBookings, prescriptions, doctorLabOrders, pastVisits };
+};
+
 export const getAppointmentById = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const rawId = (req.params.id as string || '').trim();
@@ -468,8 +573,15 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
       });
     }
 
-    const cleanId = rawId.replace(/^OP-?/i, '');
+    const isExplicitLabPrefix = /^LB-?/i.test(rawId);
+    const isExplicitNursingPrefix = /^HN-?/i.test(rawId);
+    const cleanId = rawId.replace(/^(OP|LB|HN)-?/i, '');
     const isFullUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanId);
+    const tenantScopeFilter = userRole === Role.SUPER_ADMIN
+      ? {}
+      : userHospitalId
+        ? { hospitalId: userHospitalId }
+        : { patientId: userId };
 
     let booking = null;
     const includeRelations = {
@@ -505,26 +617,306 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
       vitals: true
     };
 
-    if (isFullUuid) {
-      booking = await prisma.oPBooking.findUnique({
-        where: { id: cleanId },
-        include: includeRelations
-      });
+    if (!isExplicitLabPrefix && !isExplicitNursingPrefix) {
+      if (isFullUuid) {
+        booking = await prisma.oPBooking.findUnique({
+          where: { id: cleanId },
+          include: includeRelations
+        });
+      }
+
+      if (!booking) {
+        booking = await prisma.oPBooking.findFirst({
+          where: {
+            OR: [
+              { id: { startsWith: cleanId.toLowerCase() } },
+              { id: { startsWith: cleanId.toUpperCase() } },
+              { id: { startsWith: cleanId } },
+              { ...tenantScopeFilter, patientId: cleanId }
+            ]
+          },
+          orderBy: { appointmentDate: 'desc' },
+          include: includeRelations
+        });
+      }
     }
 
-    if (!booking) {
-      booking = await prisma.oPBooking.findFirst({
-        where: {
-          OR: [
-            { id: { startsWith: cleanId.toLowerCase() } },
-            { id: { startsWith: cleanId.toUpperCase() } },
-            { id: { startsWith: cleanId } },
-            { patientId: cleanId }
-          ]
+    // Fallback 1: Resolve Diagnostic Lab / Home Sample Collection booking
+    if (!booking && !isExplicitNursingPrefix) {
+      const labInclude = {
+        hospital: {
+          select: { id: true, name: true, city: true, addressLine1: true, contactPhone: true, registrationNumber: true }
         },
-        orderBy: { appointmentDate: 'desc' },
-        include: includeRelations
-      });
+        patient: {
+          select: { id: true, name: true, phone: true, email: true, dob: true, gender: true, avatar: true, address: true }
+        },
+        items: {
+          include: {
+            labTest: {
+              include: {
+                platformTest: { include: { department: true } }
+              }
+            }
+          }
+        }
+      };
+
+      let labBooking = null;
+      if (isFullUuid && !isExplicitLabPrefix) {
+        labBooking = await prisma.labBooking.findUnique({
+          where: { id: cleanId },
+          include: labInclude
+        });
+      }
+
+      if (!labBooking) {
+        labBooking = await prisma.labBooking.findFirst({
+          where: {
+            OR: [
+              { id: { startsWith: cleanId.toLowerCase() } },
+              { id: { startsWith: cleanId.toUpperCase() } },
+              { id: { startsWith: cleanId } },
+              { ...tenantScopeFilter, patientId: cleanId }
+            ]
+          },
+          orderBy: { createdAt: 'desc' },
+          include: labInclude
+        });
+      }
+
+      if (labBooking) {
+        const isPatient = labBooking.patientId === userId;
+        const isHospitalStaff = Boolean(userHospitalId && labBooking.hospitalId === userHospitalId);
+        const isSuperAdmin = userRole === Role.SUPER_ADMIN;
+
+        if (!isPatient && !isHospitalStaff && !isSuperAdmin) {
+          return res.status(403).json({
+            success: false,
+            error: { code: 'FORBIDDEN', message: 'You are not authorized to view this lab booking.' }
+          });
+        }
+
+        const isHomeSample = labBooking.bookingType === 'HOME_COLLECTION';
+        const testNames = (labBooking.items || [])
+          .map((item: any) => item.labTest?.platformTest?.name)
+          .filter(Boolean);
+        const primaryTestName = testNames[0] || (isHomeSample ? 'Home Sample Collection' : 'Diagnostic Lab Test');
+        const deptName = labBooking.items?.[0]?.labTest?.platformTest?.department?.name || 'Diagnostic Laboratory';
+
+        const history = await fetchHospitalPatientHistory(
+          labBooking.hospitalId,
+          labBooking.patientId,
+          labBooking.patient?.phone,
+          labBooking.patient?.name
+        );
+
+        const latestPastOp = (history.pastBookings as any[]).find(b => b.patientAge || b.patientGender);
+        const resolvedAge = latestPastOp?.patientAge || calculateAgeFromDob(labBooking.patient?.dob);
+        const resolvedGender = latestPastOp?.patientGender || labBooking.patient?.gender || null;
+        const latestVitals = (history.pastBookings as any[]).find(b => b.vitals)?.vitals || null;
+
+        return res.json({
+          success: true,
+          data: {
+            id: labBooking.id,
+            appointmentId: labBooking.id,
+            recordType: isHomeSample ? 'HOME_SAMPLE' : 'LAB',
+            bookingCategory: isHomeSample ? 'home_sample' : 'lab',
+            hospitalId: labBooking.hospitalId,
+            hospitalName: labBooking.hospital?.name || 'MediQuee Partner Lab',
+            hospitalAddress: labBooking.hospital?.addressLine1 || labBooking.hospital?.city,
+            hospitalPhone: labBooking.hospital?.contactPhone,
+            doctorId: null,
+            doctorName: primaryTestName,
+            doctorDesignation: isHomeSample ? 'Home Sample Collection' : 'Diagnostic Laboratory',
+            doctorSpecialization: testNames.length > 1 ? `${testNames.length} Diagnostic Tests` : deptName,
+            doctorAvatar: null,
+            departmentId: null,
+            departmentName: deptName,
+            conditionId: null,
+            diseaseName: testNames.join(', ') || primaryTestName,
+            patientId: labBooking.patientId,
+            patientName: labBooking.patient?.name || 'Patient',
+            patientPhone: labBooking.patient?.phone || '',
+            patientAge: resolvedAge,
+            patientGender: resolvedGender,
+            place: labBooking.collectionAddress || labBooking.patient?.address || null,
+            isWalkIn: labBooking.bookingType === 'WALK_IN',
+            tokenNumber: null,
+            date: formatDateIST(labBooking.collectionDate || labBooking.createdAt),
+            timeSlot: labBooking.collectionTimeSlot || '10:00 AM',
+            slotTime: labBooking.collectionTimeSlot || '10:00 AM',
+            status: labBooking.status,
+            opType: isHomeSample ? 'Home Sample Collection' : 'Diagnostic Lab Test',
+            fee: labBooking.totalAmount || 0,
+            reason: labBooking.collectionAddress
+              ? `Collection Address: ${labBooking.collectionAddress}`
+              : (testNames.join(', ') || 'Diagnostic Lab Test'),
+            createdAt: labBooking.createdAt,
+            prescription: null,
+            vitals: null,
+            latestVitals,
+            prescriptions: history.prescriptions,
+            doctorLabOrders: history.doctorLabOrders,
+            pastVisits: history.pastVisits,
+            labBookingDetails: {
+              id: labBooking.id,
+              bookingType: labBooking.bookingType,
+              status: labBooking.status,
+              collectionAddress: labBooking.collectionAddress,
+              collectionDate: formatDateIST(labBooking.collectionDate || labBooking.createdAt),
+              collectionTimeSlot: labBooking.collectionTimeSlot,
+              phlebotomistName: labBooking.phlebotomistName,
+              phlebotomistPhone: labBooking.phlebotomistPhone,
+              sampleCollectedAt: labBooking.sampleCollectedAt,
+              reportUrl: labBooking.reportUrl,
+              totalAmount: labBooking.totalAmount,
+              homeCollectionFee: labBooking.homeCollectionFee,
+              paymentStatus: (labBooking as any).paymentStatus || (labBooking.status === 'PAYMENT_PENDING' ? 'PENDING' : 'PAID'),
+              completedAt: labBooking.completedAt,
+              items: (labBooking.items || []).map((item: any) => ({
+                id: item.id,
+                testId: item.labTestId,
+                name: item.labTest?.platformTest?.name || 'Diagnostic Test',
+                category: item.labTest?.platformTest?.department?.name || 'Laboratory',
+                sampleType: item.labTest?.platformTest?.specimenType || item.labTest?.sampleType || null,
+                price: item.price || item.labTest?.price || 0
+              }))
+            }
+          }
+        });
+      }
+    }
+
+    // Fallback 2: Resolve Home Nursing booking
+    if (!booking && !isExplicitLabPrefix) {
+      const nursingInclude = {
+        hospital: {
+          select: { id: true, name: true, city: true, addressLine1: true, contactPhone: true, registrationNumber: true }
+        },
+        service: true,
+        nurse: {
+          select: { id: true, name: true, phone: true, email: true, avatar: true }
+        },
+        user: {
+          select: { id: true, name: true, phone: true, email: true, dob: true, gender: true, address: true }
+        }
+      };
+
+      const nursingTenantFilter = userRole === Role.SUPER_ADMIN
+        ? {}
+        : userHospitalId
+          ? { hospitalId: userHospitalId }
+          : { userId };
+
+      let nursingBooking = null;
+      if (isFullUuid && !isExplicitNursingPrefix) {
+        nursingBooking = await prisma.homeNursingBooking.findUnique({
+          where: { id: cleanId },
+          include: nursingInclude
+        });
+      }
+
+      if (!nursingBooking) {
+        nursingBooking = await prisma.homeNursingBooking.findFirst({
+          where: {
+            OR: [
+              { bookingNumber: rawId },
+              { bookingNumber: { endsWith: cleanId } },
+              { id: { startsWith: cleanId.toLowerCase() } },
+              { id: { startsWith: cleanId } },
+              { ...nursingTenantFilter, userId: cleanId }
+            ]
+          },
+          orderBy: { serviceDate: 'desc' },
+          include: nursingInclude
+        });
+      }
+
+      if (nursingBooking) {
+        const isPatient = nursingBooking.userId === userId;
+        const isHospitalStaff = Boolean(userHospitalId && nursingBooking.hospitalId === userHospitalId);
+        const isNurse = nursingBooking.nurseId === userId;
+        const isSuperAdmin = userRole === Role.SUPER_ADMIN;
+
+        if (!isPatient && !isHospitalStaff && !isNurse && !isSuperAdmin) {
+          return res.status(403).json({
+            success: false,
+            error: { code: 'FORBIDDEN', message: 'You are not authorized to view this home nursing booking.' }
+          });
+        }
+
+        const history = await fetchHospitalPatientHistory(
+          nursingBooking.hospitalId,
+          nursingBooking.userId,
+          nursingBooking.patientPhone || nursingBooking.user?.phone,
+          nursingBooking.patientName
+        );
+
+        const resolvedAge = nursingBooking.patientAge || calculateAgeFromDob(nursingBooking.user?.dob);
+        const resolvedGender = nursingBooking.patientGender || nursingBooking.user?.gender || null;
+        const latestVitals = (history.pastBookings as any[]).find(b => b.vitals)?.vitals || null;
+
+        return res.json({
+          success: true,
+          data: {
+            id: nursingBooking.id,
+            appointmentId: nursingBooking.id,
+            recordType: 'HOME_NURSING',
+            bookingCategory: 'home_nursing',
+            hospitalId: nursingBooking.hospitalId,
+            hospitalName: nursingBooking.hospital?.name || 'MediQuee Partner Hospital',
+            hospitalAddress: nursingBooking.hospital?.addressLine1 || nursingBooking.hospital?.city,
+            hospitalPhone: nursingBooking.hospital?.contactPhone,
+            doctorId: nursingBooking.nurseId,
+            doctorName: nursingBooking.nurse?.name ? `Nurse: ${nursingBooking.nurse.name}` : 'Unassigned Nurse',
+            doctorDesignation: 'Home Nursing Care',
+            doctorSpecialization: nursingBooking.service?.category || 'Home Nursing',
+            doctorAvatar: nursingBooking.nurse?.avatar || null,
+            departmentId: null,
+            departmentName: nursingBooking.service?.category || 'Home Nursing',
+            conditionId: null,
+            diseaseName: nursingBooking.service?.name || 'Home Nursing Care',
+            patientId: nursingBooking.userId,
+            patientName: nursingBooking.patientName || nursingBooking.user?.name || 'Patient',
+            patientPhone: nursingBooking.patientPhone || nursingBooking.user?.phone || '',
+            patientAge: resolvedAge,
+            patientGender: resolvedGender,
+            place: nursingBooking.address || nursingBooking.user?.address || null,
+            isWalkIn: false,
+            tokenNumber: null,
+            date: formatDateIST(nursingBooking.serviceDate),
+            timeSlot: nursingBooking.timeSlot || '08:00 AM',
+            slotTime: nursingBooking.timeSlot || '08:00 AM',
+            status: nursingBooking.status,
+            opType: 'Home Nursing',
+            fee: nursingBooking.totalAmount || 0,
+            reason: nursingBooking.notes || `Visit Address: ${nursingBooking.address}`,
+            createdAt: nursingBooking.createdAt,
+            prescription: null,
+            vitals: null,
+            latestVitals,
+            prescriptions: history.prescriptions,
+            doctorLabOrders: history.doctorLabOrders,
+            pastVisits: history.pastVisits,
+            nursingBookingDetails: {
+              id: nursingBooking.id,
+              bookingNumber: nursingBooking.bookingNumber,
+              serviceName: nursingBooking.service?.name || 'Home Nursing Care',
+              serviceCategory: nursingBooking.service?.category || null,
+              duration: nursingBooking.duration || nursingBooking.service?.duration || null,
+              address: nursingBooking.address,
+              city: nursingBooking.city,
+              pincode: nursingBooking.pincode,
+              notes: nursingBooking.notes,
+              nurse: nursingBooking.nurse,
+              totalAmount: nursingBooking.totalAmount,
+              paymentStatus: nursingBooking.paymentStatus,
+              status: nursingBooking.status
+            }
+          }
+        });
+      }
     }
 
     if (!booking) {
@@ -587,76 +979,19 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
         resolvedGender = booking.patient.gender;
       }
       if (!resolvedAge && booking.patient?.dob) {
-        const d = new Date(booking.patient.dob);
-        if (!isNaN(d.getTime())) {
-          const calculatedAge = new Date().getFullYear() - d.getFullYear();
-          if (calculatedAge > 0 && calculatedAge < 125) {
-            resolvedAge = calculatedAge;
-          }
-        }
+        resolvedAge = calculateAgeFromDob(booking.patient.dob);
       }
     }
 
-    // Retrieve all past visits / consultations for this patient
-    const pastBookings = await prisma.oPBooking.findMany({
-      where: {
-        hospitalId: booking.hospitalId,
-        OR: [
-          ...(booking.patientId ? [{ patientId: booking.patientId }] : []),
-          ...(booking.patientPhone ? [{ patientPhone: booking.patientPhone }] : []),
-          { patientName: { equals: booking.patientName, mode: 'insensitive' } }
-        ]
-      },
-      include: {
-        doctor: { select: { id: true, name: true, designation: true, avatar: true, specialization: true } },
-        department: { select: { id: true, name: true } },
-        condition: { select: { id: true, name: true } },
-        vitals: true,
-        prescription: {
-          include: { items: true }
-        },
-        labOrders: {
-          include: {
-            test: {
-              include: {
-                platformTest: true
-              }
-            }
-          }
-        }
-      },
-      orderBy: { appointmentDate: 'desc' }
-    });
-
-    // Collect all authentic prescriptions from history
-    const prescriptions = pastBookings
-      .filter((b: any) => b.prescription)
-      .map((b: any) => ({
-        id: b.prescription.id,
-        bookingId: b.id,
-        date: b.appointmentDate.toISOString().split('T')[0],
-        doctor: b.doctor?.name || 'Doctor',
-        diagnosis: b.prescription.diagnosis,
-        clinicalNotes: b.prescription.clinicalNotes,
-        generalAdvice: b.prescription.generalAdvice,
-        followUpDate: b.prescription.followUpDate,
-        suggestPhysicalFollowUp: b.prescription.suggestPhysicalFollowUp,
-        physicalFollowUpReason: b.prescription.physicalFollowUpReason,
-        items: b.prescription.items || []
-      }));
-
-    // Collect all doctor-ordered lab tests from history
-    const doctorLabOrders = pastBookings.flatMap((b: any) => (b.labOrders || []).map((lo: any) => ({
-      id: lo.id,
-      bookingId: b.id,
-      bookingDate: b.appointmentDate.toISOString().split('T')[0],
-      doctorName: b.doctor?.name || 'Doctor',
-      testId: lo.testId,
-      testName: lo.test?.platformTest?.name || 'Diagnostic Lab Investigation',
-      category: lo.test?.platformTest?.specimenType || 'General Lab',
-      price: lo.test?.price || 0,
-      createdAt: lo.createdAt
-    })));
+    const history = await fetchHospitalPatientHistory(
+      booking.hospitalId,
+      booking.patientId,
+      booking.patientPhone,
+      booking.patientName
+    );
+    const pastBookings = history.pastBookings;
+    const prescriptions = history.prescriptions;
+    const doctorLabOrders = history.doctorLabOrders;
 
     // Latest vitals across current booking or most recent past visit
     const latestVitals = booking.vitals || (pastBookings as any[]).find(b => b.vitals)?.vitals || null;
@@ -712,6 +1047,8 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
       data: {
         id: booking.id,
         appointmentId: booking.id,
+        recordType: (booking.opType || '').toLowerCase().includes('video') ? 'VIDEO' : 'OP',
+        bookingCategory: (booking.opType || '').toLowerCase().includes('video') ? 'video' : 'ops',
         hospitalId: booking.hospitalId,
         hospitalName: booking.hospital.name,
         hospitalAddress: booking.hospital.addressLine1 || booking.hospital.city,
@@ -753,22 +1090,7 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
         doctorQualification: booking.doctor?.qualification || null,
         doctorDigitalSignature: booking.doctor?.digitalSignature || null,
         hospitalRegNumber: booking.hospital?.registrationNumber || null,
-        pastVisits: (pastBookings as any[]).map(v => ({
-          id: v.id,
-          date: v.appointmentDate.toISOString().split('T')[0],
-          time: v.slotTime || v.timeSlot || '10:00 AM',
-          doctor: v.doctor?.name || 'Doctor',
-          department: v.department?.name || 'General Medicine',
-          diagnosis: v.prescription?.diagnosis || v.condition?.name || v.opType || 'General Consultation',
-          reason: v.reason || undefined,
-          opType: v.opType || 'OP Visit',
-          status: v.status,
-          fee: v.fee,
-          hasVitals: !!v.vitals,
-          vitals: v.vitals || null,
-          hasPrescription: !!v.prescription,
-          prescription: v.prescription || null
-        }))
+        pastVisits: history.pastVisits
       }
     });
   } catch (error) {

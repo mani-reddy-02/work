@@ -1,8 +1,21 @@
+import 'dotenv/config';
 import { prisma } from '../config/prisma';
 import { storageService, StorageBucket } from '../services/storage.service';
 import { supabaseClient } from '../config/supabase';
 import fs from 'fs';
 import path from 'path';
+
+function findLocalFile(subDir: string, fileName: string): string | null {
+  const candidates = [
+    path.join(process.cwd(), 'uploads', subDir, fileName),
+    path.resolve(__dirname, '../../uploads', subDir, fileName),
+    path.resolve(__dirname, '../../../uploads', subDir, fileName),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
 
 async function migrate() {
   console.log('=== MediQuee Local to Supabase Storage Migration ===\n');
@@ -21,17 +34,19 @@ async function migrate() {
 
   for (const report of reports) {
     const fileName = path.basename(report.fileUrl);
-    const localPath = path.join(process.cwd(), 'uploads/reports', fileName);
+    const localPath = findLocalFile('reports', fileName);
 
-    if (fs.existsSync(localPath)) {
+    if (localPath) {
       const buffer = fs.readFileSync(localPath);
       const res = await storageService.uploadFile('reports', fileName, buffer);
       if (res.isSupabase) {
-        await prisma.patientReport.update({
-          where: { id: report.id },
-          data: { fileUrl: res.fileUrl }
-        });
-        console.log(`[Migrated Report] ${report.title} -> ${res.fileUrl}`);
+        if (report.fileUrl !== res.fileUrl) {
+          await prisma.patientReport.update({
+            where: { id: report.id },
+            data: { fileUrl: res.fileUrl }
+          });
+        }
+        console.log(`[Synced Report] ${report.title} -> ${res.fileUrl}`);
       }
     }
   }
@@ -47,17 +62,19 @@ async function migrate() {
   for (const booking of labBookings) {
     if (!booking.reportUrl) continue;
     const fileName = path.basename(booking.reportUrl);
-    const localPath = path.join(process.cwd(), 'uploads/reports', fileName);
+    const localPath = findLocalFile('reports', fileName);
 
-    if (fs.existsSync(localPath)) {
+    if (localPath) {
       const buffer = fs.readFileSync(localPath);
       const res = await storageService.uploadFile('reports', fileName, buffer);
       if (res.isSupabase) {
-        await prisma.labBooking.update({
-          where: { id: booking.id },
-          data: { reportUrl: res.fileUrl }
-        });
-        console.log(`[Migrated Lab Booking] ${booking.id} -> ${res.fileUrl}`);
+        if (booking.reportUrl !== res.fileUrl) {
+          await prisma.labBooking.update({
+            where: { id: booking.id },
+            data: { reportUrl: res.fileUrl }
+          });
+        }
+        console.log(`[Synced Lab Booking] ${booking.id} -> ${res.fileUrl}`);
       }
     }
   }
@@ -73,17 +90,19 @@ async function migrate() {
   for (const doc of doctors) {
     if (!doc.licenseDocumentUrl) continue;
     const fileName = path.basename(doc.licenseDocumentUrl);
-    const localPath = path.join(process.cwd(), 'uploads/licenses', fileName);
+    const localPath = findLocalFile('licenses', fileName);
 
-    if (fs.existsSync(localPath)) {
+    if (localPath) {
       const buffer = fs.readFileSync(localPath);
       const res = await storageService.uploadFile('licenses', fileName, buffer);
       if (res.isSupabase) {
-        await prisma.user.update({
-          where: { id: doc.id },
-          data: { licenseDocumentUrl: res.fileUrl }
-        });
-        console.log(`[Migrated Doctor License] Dr. ${doc.name} -> ${res.fileUrl}`);
+        if (doc.licenseDocumentUrl !== res.fileUrl) {
+          await prisma.user.update({
+            where: { id: doc.id },
+            data: { licenseDocumentUrl: res.fileUrl }
+          });
+        }
+        console.log(`[Synced Doctor License] Dr. ${doc.name} -> ${res.fileUrl}`);
       }
     }
   }
@@ -99,17 +118,73 @@ async function migrate() {
   for (const lab of labs) {
     if (!lab.labLicenseDocumentUrl) continue;
     const fileName = path.basename(lab.labLicenseDocumentUrl);
-    const localPath = path.join(process.cwd(), 'uploads/licenses', fileName);
+    const localPath = findLocalFile('licenses', fileName);
 
-    if (fs.existsSync(localPath)) {
+    if (localPath) {
       const buffer = fs.readFileSync(localPath);
       const res = await storageService.uploadFile('licenses', fileName, buffer);
       if (res.isSupabase) {
-        await prisma.lab.update({
-          where: { id: lab.id },
-          data: { labLicenseDocumentUrl: res.fileUrl }
-        });
-        console.log(`[Migrated Lab License] ${lab.name} -> ${res.fileUrl}`);
+        if (lab.labLicenseDocumentUrl !== res.fileUrl) {
+          await prisma.lab.update({
+            where: { id: lab.id },
+            data: { labLicenseDocumentUrl: res.fileUrl }
+          });
+        }
+        console.log(`[Synced Lab License] ${lab.name} -> ${res.fileUrl}`);
+      }
+    }
+  }
+
+  // 5. Migrate Hospital Verification Documents
+  const verifications = await prisma.hospitalVerification.findMany({
+    where: {
+      fileUrl: { startsWith: '/uploads/licenses/' }
+    }
+  });
+  console.log(`Found ${verifications.length} hospital verification documents to check.`);
+
+  for (const v of verifications) {
+    const fileName = path.basename(v.fileUrl);
+    const localPath = findLocalFile('licenses', fileName);
+
+    if (localPath) {
+      const buffer = fs.readFileSync(localPath);
+      const res = await storageService.uploadFile('licenses', fileName, buffer);
+      if (res.isSupabase) {
+        if (v.fileUrl !== res.fileUrl) {
+          await prisma.hospitalVerification.update({
+            where: { id: v.id },
+            data: { fileUrl: res.fileUrl }
+          });
+        }
+        console.log(`[Synced Verification Doc] ${v.documentType} -> ${res.fileUrl}`);
+      }
+    }
+  }
+
+  // 6. Migrate Settlement Attachments
+  const attachments = await prisma.settlementAttachment.findMany({
+    where: {
+      fileUrl: { startsWith: '/uploads/attachments/' }
+    }
+  });
+  console.log(`Found ${attachments.length} settlement attachments to check.`);
+
+  for (const att of attachments) {
+    const fileName = path.basename(att.fileUrl);
+    const localPath = findLocalFile('attachments', fileName);
+
+    if (localPath) {
+      const buffer = fs.readFileSync(localPath);
+      const res = await storageService.uploadFile('attachments', fileName, buffer);
+      if (res.isSupabase) {
+        if (att.fileUrl !== res.fileUrl) {
+          await prisma.settlementAttachment.update({
+            where: { id: att.id },
+            data: { fileUrl: res.fileUrl }
+          });
+        }
+        console.log(`[Synced Settlement Attachment] ${att.fileName} -> ${res.fileUrl}`);
       }
     }
   }

@@ -1449,34 +1449,43 @@ export const getHospitalNursingBookings = async (req: Request, res: Response, ne
     const where: any = {};
     if (hospitalId) where.hospitalId = hospitalId;
 
-    if (status && typeof status === 'string' && status !== 'ALL') {
-      if (status === 'PENDING_ASSIGNMENT') {
+    const requestedStatus = typeof status === 'string' ? status.trim() : '';
+
+    if (requestedStatus && requestedStatus !== 'ALL') {
+      if (requestedStatus === 'PENDING_ASSIGNMENT') {
         where.nurseId = null;
         where.status = { notIn: ['CANCELLED', 'COMPLETED', 'PAYMENT_PENDING'] };
       } else {
-        where.status = status;
+        where.status = requestedStatus;
       }
     } else {
-      where.status = { not: 'PAYMENT_PENDING' };
+      where.status = { notIn: ['PAYMENT_PENDING'] };
     }
 
     if (date && typeof date === 'string' && date !== 'all' && date !== 'upcoming') {
-      const [y, m, d] = date.split('-').map(Number);
-      const start = new Date(y, m - 1, d, 0, 0, 0, 0);
-      const end = new Date(y, m - 1, d, 23, 59, 59, 999);
-      where.serviceDate = { gte: start, lte: end };
-    } else if (date === 'upcoming') {
-      // Show all active requests (uncompleted and not cancelled)
-      if (!where.status || typeof where.status === 'object') {
-        where.status = { notIn: ['CANCELLED', 'COMPLETED', 'PAYMENT_PENDING'] };
+      const cleanDate = date.split('T')[0];
+      const start = new Date(`${cleanDate}T00:00:00.000+05:30`);
+      const end = new Date(`${cleanDate}T23:59:59.999+05:30`);
+      if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+        where.serviceDate = { gte: start, lte: end };
       }
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
-      where.OR = [
-        { serviceDate: { gte: todayStart } },
-        { status: 'IN_PROGRESS' },
-        { status: 'CONFIRMED' }
-      ];
+    } else if (date === 'upcoming') {
+      if (requestedStatus === 'COMPLETED') {
+        // Explicit COMPLETED filter should always show completed home nursing bookings
+        where.status = 'COMPLETED';
+      } else {
+        if (!requestedStatus || requestedStatus === 'ALL') {
+          where.status = { notIn: ['CANCELLED', 'PAYMENT_PENDING'] };
+        }
+        const todayIST = formatServiceDateToIST(new Date());
+        const todayISTStart = new Date(`${todayIST}T00:00:00.000+05:30`);
+        where.OR = [
+          { serviceDate: { gte: todayISTStart } },
+          { status: 'IN_PROGRESS' },
+          { status: 'CONFIRMED' },
+          { status: 'ASSIGNED' }
+        ];
+      }
     }
 
     const bookings = await prisma.homeNursingBooking.findMany({

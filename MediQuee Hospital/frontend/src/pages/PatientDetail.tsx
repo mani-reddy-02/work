@@ -3,7 +3,8 @@ import {
   AlertCircle, HeartPulse, Thermometer, Droplets, Stethoscope, 
   ShieldCheck, Pill, FlaskConical, ChevronRight, RefreshCw, 
   Video, CheckCircle2, Plus, Edit3, X,
-  Sparkles, User, Stethoscope as ConsultationIcon
+  Sparkles, User, Stethoscope as ConsultationIcon,
+  MapPin, ExternalLink, HeartHandshake
 } from "lucide-react"
 import { useNavigate, useParams } from "react-router-dom"
 import { motion, AnimatePresence } from "framer-motion"
@@ -12,16 +13,20 @@ import { ConditionLabel } from "@/components/shared/ConditionLabel"
 import { EmptyState } from "../components/ui/EmptyState"
 import { Skeleton } from "../components/ui/Skeleton"
 import { doctorApi, type ClinicalHistoryItem, type ConsultationVitals } from "@/services/doctorApi"
+import { API_URL } from "@/services/apiConfig"
 import { HospitalCallModal } from "@/components/common/HospitalCallModal"
 import { maskPhoneNumber } from "@/services/callApi"
 
 type PatientRecord = {
   id: string;
   fullId: string;
+  recordType?: 'OP' | 'VIDEO' | 'LAB' | 'HOME_SAMPLE' | 'HOME_NURSING';
+  bookingCategory?: 'ops' | 'video' | 'lab' | 'home_sample' | 'home_nursing';
   name: string;
   age: number | null;
   gender: string | null;
   phone: string;
+  place?: string | null;
   lastVisit: string;
   condition: string;
   reason: string;
@@ -36,6 +41,8 @@ type PatientRecord = {
   fee: number;
   hospitalName?: string;
   opType?: string;
+  labBookingDetails?: any;
+  nursingBookingDetails?: any;
 };
 
 type VisitHistoryItem = {
@@ -101,6 +108,10 @@ export function PatientDetail() {
   // Selected visit for expanded modal/preview
   const [selectedVisit, setSelectedVisit] = useState<VisitHistoryItem | null>(null);
 
+  // Uploaded lab report modal preview
+  const [reportPreviewUrl, setReportPreviewUrl] = useState<string | null>(null);
+  const [reportLoadFailed, setReportLoadFailed] = useState(false);
+
   const loadPatientData = useCallback(async (showLoading = true) => {
     if (!id) {
       setError("Invalid patient or appointment ID");
@@ -147,10 +158,13 @@ export function PatientDetail() {
       const formattedPatient: PatientRecord = {
         id: displayId,
         fullId: data.id || id,
+        recordType: data.recordType || ((data.opType || '').toLowerCase().includes('video') ? 'VIDEO' : 'OP'),
+        bookingCategory: data.bookingCategory,
         name: data.patientName || 'Patient',
         age: parsedAge,
         gender: parsedGender,
         phone: data.patientPhone || '',
+        place: data.place || null,
         lastVisit: data.date ? new Date(data.date).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Recent',
         condition: data.diseaseName || data.reason || data.opType || 'General Consultation',
         reason: data.reason || data.diseaseName || 'Routine consultation',
@@ -164,7 +178,9 @@ export function PatientDetail() {
         status: data.status || 'WAITING',
         fee: data.fee || 0,
         hospitalName: data.hospitalName || 'MediQuee Hospital',
-        opType: data.opType || 'OP Visit'
+        opType: data.opType || 'OP Visit',
+        labBookingDetails: data.labBookingDetails || null,
+        nursingBookingDetails: data.nursingBookingDetails || null
       };
 
       setPatient(formattedPatient);
@@ -385,17 +401,30 @@ export function PatientDetail() {
     switch (status) {
       case 'WAITING':
       case 'PENDING':
+      case 'REQUESTED':
+      case 'CONFIRMED':
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800">
             <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
-            WAITING
+            {status.replace(/_/g, ' ')}
           </span>
         );
       case 'IN_CONSULTATION':
+      case 'IN_PROGRESS':
+      case 'ASSIGNED':
+      case 'SAMPLE_COLLECTED':
+      case 'IN_LAB_PROCESSING':
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800">
             <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-            IN CONSULTATION
+            {status.replace(/_/g, ' ')}
+          </span>
+        );
+      case 'REPORT_READY':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-teal-50 text-teal-700 border border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800">
+            <FileCheck className="w-3 h-3 text-teal-600 dark:text-teal-400" />
+            REPORT READY
           </span>
         );
       case 'COMPLETED':
@@ -414,7 +443,7 @@ export function PatientDetail() {
       default:
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-gray-100 text-foreground border border-border dark:bg-slate-800">
-            {status}
+            {status.replace(/_/g, ' ')}
           </span>
         );
     }
@@ -432,7 +461,10 @@ export function PatientDetail() {
     demographicsPills.push(maskPhoneNumber(patient.phone));
   }
 
-  const isVideoConsult = (patient.opType || '').toLowerCase().includes('video');
+  const isVideoConsult = patient.recordType === 'VIDEO' || (patient.opType || '').toLowerCase().includes('video');
+  const isLabRecord = patient.recordType === 'LAB' || patient.recordType === 'HOME_SAMPLE' || Boolean(patient.labBookingDetails);
+  const isNursingRecord = patient.recordType === 'HOME_NURSING' || Boolean(patient.nursingBookingDetails);
+  const isOpConsultation = !isLabRecord && !isNursingRecord;
 
   // Consolidate all prescriptions across history
   const allPrescriptions = [
@@ -543,7 +575,7 @@ export function PatientDetail() {
                 </span>
 
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800">
-                  {isVideoConsult ? <Video className="w-3 h-3 text-indigo-600 dark:text-indigo-400" /> : <Stethoscope className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />}
+                  {isVideoConsult ? <Video className="w-3 h-3 text-indigo-600 dark:text-indigo-400" /> : isLabRecord ? <FlaskConical className="w-3 h-3 text-indigo-600 dark:text-indigo-400" /> : isNursingRecord ? <HeartHandshake className="w-3 h-3 text-indigo-600 dark:text-indigo-400" /> : <Stethoscope className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />}
                   {patient.opType}
                 </span>
               </div>
@@ -564,8 +596,8 @@ export function PatientDetail() {
               </button>
             ) : null}
 
-            {/* Quick Status Advance Control */}
-            {patient.status === 'WAITING' && (
+            {/* Quick Status Advance Control (OP / Video Consultations) */}
+            {isOpConsultation && patient.status === 'WAITING' && (
               <button
                 onClick={() => handleUpdateStatus('IN_CONSULTATION')}
                 disabled={isUpdatingStatus}
@@ -576,7 +608,7 @@ export function PatientDetail() {
               </button>
             )}
 
-            {patient.status === 'IN_CONSULTATION' && (
+            {isOpConsultation && patient.status === 'IN_CONSULTATION' && (
               <button
                 onClick={() => handleUpdateStatus('COMPLETED')}
                 disabled={isUpdatingStatus}
@@ -634,12 +666,26 @@ export function PatientDetail() {
         {activeTab === 'overview' && (
           <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-3.5">
             
-            {/* Card 1: Current Consultation Details */}
+            {/* Card 1: Current Consultation / Diagnostic / Nursing Booking Details */}
             <div className="bg-surface p-4 sm:p-5 rounded-2xl shadow-xs border border-border flex flex-col gap-3.5">
               <div className="flex items-center justify-between border-b border-border/60 pb-3">
                 <div className="flex items-center gap-2">
-                  <ConsultationIcon className="w-4 h-4 text-primary dark:text-blue-400" />
-                  <span className="text-xs font-bold text-foreground uppercase tracking-wider">Current Consultation</span>
+                  {isLabRecord ? (
+                    <FlaskConical className="w-4 h-4 text-primary dark:text-blue-400" />
+                  ) : isNursingRecord ? (
+                    <HeartHandshake className="w-4 h-4 text-primary dark:text-blue-400" />
+                  ) : (
+                    <ConsultationIcon className="w-4 h-4 text-primary dark:text-blue-400" />
+                  )}
+                  <span className="text-xs font-bold text-foreground uppercase tracking-wider">
+                    {isLabRecord
+                      ? patient.recordType === 'HOME_SAMPLE'
+                        ? 'Home Sample Collection'
+                        : 'Diagnostic Lab Booking'
+                      : isNursingRecord
+                        ? 'Home Nursing Booking'
+                        : 'Current Consultation'}
+                  </span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs font-bold text-primary dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 px-2.5 py-0.5 rounded-md border border-blue-200/60 dark:border-blue-800">
@@ -651,23 +697,78 @@ export function PatientDetail() {
                 </div>
               </div>
 
-              {/* Chief Complaint / Condition */}
+              {/* Chief Complaint / Booked Service or Tests */}
               <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-semibold text-muted uppercase">Chief Complaint / Condition</span>
+                <span className="text-[11px] font-semibold text-muted uppercase">
+                  {isLabRecord ? 'Booked Diagnostic Tests' : isNursingRecord ? 'Home Nursing Service' : 'Chief Complaint / Condition'}
+                </span>
                 <div className="p-2.5 bg-background/80 dark:bg-slate-800/70 rounded-xl border border-border/60 flex items-center gap-2">
                   <ConditionLabel name={patient.condition} textClassName="text-[15px] sm:text-[16px] font-bold text-foreground" />
                 </div>
                 {patient.reason && patient.reason !== patient.condition && (
-                  <p className="text-xs text-muted font-medium bg-background/60 dark:bg-slate-800/50 p-2.5 rounded-xl border border-border/50 italic">
-                    "{patient.reason}"
+                  <p className="text-xs text-muted font-medium bg-background/60 dark:bg-slate-800/50 p-2.5 rounded-xl border border-border/50 flex items-start gap-1.5">
+                    {(isLabRecord || isNursingRecord) && <MapPin className="w-3.5 h-3.5 text-primary shrink-0 mt-0.5" />}
+                    <span>{patient.reason}</span>
                   </p>
                 )}
               </div>
 
-              {/* Doctor, Department & Fee Grid */}
+              {/* Lab / Home Sample Specific Breakdown */}
+              {patient.labBookingDetails && (
+                <div className="flex flex-col gap-2.5 pt-2 border-t border-border/60">
+                  {Array.isArray(patient.labBookingDetails.items) && patient.labBookingDetails.items.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[10px] font-bold text-muted uppercase">Ordered Tests ({patient.labBookingDetails.items.length})</span>
+                      {patient.labBookingDetails.items.map((item: any) => (
+                        <div key={item.id} className="flex items-center justify-between text-xs bg-background/70 dark:bg-slate-800/60 px-3 py-2 rounded-xl border border-border/50">
+                          <div className="flex flex-col">
+                            <span className="font-bold text-foreground">{item.name}</span>
+                            <span className="text-[11px] text-muted">{item.category}{item.sampleType ? ` • Sample: ${item.sampleType}` : ''}</span>
+                          </div>
+                          <span className="font-bold text-foreground">₹{item.price || 0}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {(patient.labBookingDetails.phlebotomistName || patient.labBookingDetails.reportUrl) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-teal-50/60 dark:bg-teal-950/30 px-3 py-2.5 rounded-xl border border-teal-200/70 dark:border-teal-800/60 text-xs">
+                      {patient.labBookingDetails.phlebotomistName && (
+                        <div>
+                          <span className="text-[10px] font-bold text-teal-800 dark:text-teal-300 uppercase block">Assigned Phlebotomist</span>
+                          <span className="font-bold text-foreground">{patient.labBookingDetails.phlebotomistName}</span>
+                          {patient.labBookingDetails.phlebotomistPhone && (
+                            <span className="text-muted ml-1.5">({patient.labBookingDetails.phlebotomistPhone})</span>
+                          )}
+                        </div>
+                      )}
+                      {patient.labBookingDetails.reportUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const resolved = patient.labBookingDetails.reportUrl.startsWith('http')
+                              ? patient.labBookingDetails.reportUrl
+                              : `${API_URL}${patient.labBookingDetails.reportUrl.startsWith('/') ? '' : '/'}${patient.labBookingDetails.reportUrl}`;
+                            setReportLoadFailed(false);
+                            setReportPreviewUrl(resolved);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition-colors ml-auto cursor-pointer"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>View Uploaded Report</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Provider, Service Type & Fee Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-2 border-t border-border/60 text-xs">
                 <div className="flex flex-col bg-background/80 dark:bg-slate-800/70 p-2.5 rounded-xl border border-border/50">
-                  <span className="text-[10px] font-semibold text-muted uppercase">Attending Doctor</span>
+                  <span className="text-[10px] font-semibold text-muted uppercase">
+                    {isLabRecord ? 'Diagnostic Focus' : isNursingRecord ? 'Assigned Nurse' : 'Attending Doctor'}
+                  </span>
                   <span className="font-bold text-foreground mt-0.5">{patient.doctor}</span>
                   {patient.doctorSpecialization && (
                     <span className="text-[11px] text-muted">{patient.doctorSpecialization}</span>
@@ -675,16 +776,16 @@ export function PatientDetail() {
                 </div>
 
                 <div className="flex flex-col bg-background/80 dark:bg-slate-800/70 p-2.5 rounded-xl border border-border/50">
-                  <span className="text-[10px] font-semibold text-muted uppercase">Consultation Type</span>
+                  <span className="text-[10px] font-semibold text-muted uppercase">Service Type</span>
                   <span className="font-bold text-foreground mt-0.5 flex items-center gap-1">
-                    {isVideoConsult ? <Video className="w-3.5 h-3.5 text-primary dark:text-blue-400" /> : <Stethoscope className="w-3.5 h-3.5 text-primary dark:text-blue-400" />}
+                    {isVideoConsult ? <Video className="w-3.5 h-3.5 text-primary dark:text-blue-400" /> : isLabRecord ? <FlaskConical className="w-3.5 h-3.5 text-primary dark:text-blue-400" /> : isNursingRecord ? <HeartHandshake className="w-3.5 h-3.5 text-primary dark:text-blue-400" /> : <Stethoscope className="w-3.5 h-3.5 text-primary dark:text-blue-400" />}
                     {patient.opType}
                   </span>
                   <span className="text-[11px] text-muted">{patient.department}</span>
                 </div>
 
                 <div className="col-span-2 sm:col-span-1 flex flex-col bg-background/80 dark:bg-slate-800/70 p-2.5 rounded-xl border border-border/50">
-                  <span className="text-[10px] font-semibold text-muted uppercase">Consultation Fee</span>
+                  <span className="text-[10px] font-semibold text-muted uppercase">{isLabRecord || isNursingRecord ? 'Booking Amount' : 'Consultation Fee'}</span>
                   <span className="font-bold text-foreground mt-0.5">₹{patient.fee}</span>
                   <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">Included in Dashboard</span>
                 </div>
@@ -701,13 +802,15 @@ export function PatientDetail() {
                   </h3>
                 </div>
 
-                <button
-                  onClick={handleOpenVitalsModal}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 bg-primary text-white hover:bg-blue-700 rounded-lg text-xs font-semibold transition-all active:scale-95 shadow-xs cursor-pointer"
-                >
-                  <Edit3 className="w-3 h-3" />
-                  <span>{latestVitals ? "Edit Vitals" : "+ Record Vitals"}</span>
-                </button>
+                {isOpConsultation && (
+                  <button
+                    onClick={handleOpenVitalsModal}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 bg-primary text-white hover:bg-blue-700 rounded-lg text-xs font-semibold transition-all active:scale-95 shadow-xs cursor-pointer"
+                  >
+                    <Edit3 className="w-3 h-3" />
+                    <span>{latestVitals ? "Edit Vitals" : "+ Record Vitals"}</span>
+                  </button>
+                )}
               </div>
 
               {latestVitals && (latestVitals.systolicBp || latestVitals.pulseRate || latestVitals.bodyTemperature || latestVitals.spo2 || latestVitals.weightKg || latestVitals.heightCm || latestVitals.respiratoryRate) ? (
@@ -819,13 +922,15 @@ export function PatientDetail() {
                   <p className="text-[11px] text-muted max-w-xs">
                     Vitals recorded by doctor or nurse appear here in real-time.
                   </p>
-                  <button
-                    onClick={handleOpenVitalsModal}
-                    className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-blue-700 transition-all cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Record Baseline Vitals</span>
-                  </button>
+                  {isOpConsultation && (
+                    <button
+                      onClick={handleOpenVitalsModal}
+                      className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-blue-700 transition-all cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Record Baseline Vitals</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -1168,13 +1273,88 @@ export function PatientDetail() {
         )}
       </AnimatePresence>
 
+      {/* Uploaded Report Preview Modal */}
+      <AnimatePresence>
+        {reportPreviewUrl && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              className="bg-surface rounded-2xl p-4 sm:p-5 max-w-3xl w-full shadow-2xl border border-border flex flex-col gap-3 max-h-[90vh]"
+            >
+              <div className="flex items-center justify-between border-b border-border pb-3">
+                <div className="flex items-center gap-2">
+                  <FileCheck className="w-4 h-4 text-teal-600" />
+                  <h3 className="text-sm sm:text-base font-bold text-foreground">Uploaded Diagnostic Report</h3>
+                </div>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={reportPreviewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 text-[#1B5DF1] hover:bg-blue-100 text-xs font-bold transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Open Tab</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setReportPreviewUrl(null)}
+                    className="p-1.5 rounded-lg text-muted hover:text-foreground hover:bg-gray-100 transition-colors cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 min-h-[340px] max-h-[70vh] overflow-auto rounded-xl border border-border bg-gray-50 dark:bg-slate-900 flex items-center justify-center p-2">
+                {reportLoadFailed ? (
+                  <div className="p-6 text-center max-w-md flex flex-col items-center gap-2.5">
+                    <AlertCircle className="w-9 h-9 text-amber-500" />
+                    <p className="text-sm font-bold text-foreground">Report File Not Found in Storage</p>
+                    <p className="text-xs text-muted leading-relaxed">
+                      This file is not present on the local server disk or Supabase Storage bucket yet. If it was uploaded on the production server, run <code className="px-1 py-0.5 bg-gray-200 dark:bg-slate-800 rounded">npm run storage:migrate</code> in the backend or re-upload the report.
+                    </p>
+                  </div>
+                ) : reportPreviewUrl.toLowerCase().includes('.pdf') || reportPreviewUrl.toLowerCase().includes('.html') ? (
+                  <iframe
+                    src={reportPreviewUrl}
+                    sandbox="allow-same-origin allow-popups"
+                    className="w-full h-[65vh] border-none rounded-lg bg-white"
+                    title="Uploaded Diagnostic Report Preview"
+                  />
+                ) : (
+                  <img
+                    src={reportPreviewUrl}
+                    alt="Uploaded Diagnostic Report"
+                    className="max-w-full max-h-[65vh] object-contain rounded-lg"
+                    onError={() => setReportLoadFailed(true)}
+                  />
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
       <HospitalCallModal
         isOpen={isCallModalOpen}
         onClose={() => setIsCallModalOpen(false)}
         bookingId={patient.fullId || patient.id}
         patientName={patient.name}
         patientPhone={patient.phone}
-        bookingType="OP"
+        bookingType={
+          patient.recordType === 'HOME_NURSING'
+            ? 'NURSING'
+            : patient.recordType === 'HOME_SAMPLE'
+              ? 'HOME_SAMPLE'
+              : patient.recordType === 'LAB'
+                ? 'LAB_WALK_IN'
+                : patient.recordType === 'VIDEO'
+                  ? 'VIDEO'
+                  : 'OP'
+        }
       />
 
     </div>
