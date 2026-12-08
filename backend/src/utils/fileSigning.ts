@@ -160,7 +160,7 @@ export function verifyPrivateFileSignature(
  * Converts a private bucket URL or /uploads/<private>/<file> path into a signed short-lived /uploads/<bucket>/<file>?exp=...&sig=... URL.
  * Leaves public URLs (such as avatars or icons) untouched.
  */
-export function signPrivateFileUrl(rawUrl: string, ttlSeconds = 900): string {
+export function signPrivateFileUrl(rawUrl: string, ttlSeconds = 7200): string {
   const parsed = parsePrivateFileReference(rawUrl);
   if (!parsed) return rawUrl;
 
@@ -172,7 +172,7 @@ export function signPrivateFileUrl(rawUrl: string, ttlSeconds = 900): string {
 /**
  * Walks authenticated API response objects and signs any private file URL strings for short-lived browser viewing.
  */
-export function signPrivateUrlsInPayload(payload: unknown, ttlSeconds = 900): unknown {
+export function signPrivateUrlsInPayload(payload: unknown, ttlSeconds = 7200): unknown {
   if (!payload) return payload;
   if (typeof payload === 'string') {
     return parsePrivateFileReference(payload) ? signPrivateFileUrl(payload, ttlSeconds) : payload;
@@ -186,7 +186,7 @@ export function signPrivateUrlsInPayload(payload: unknown, ttlSeconds = 900): un
   if (typeof payload === 'object') {
     const out: Record<string, unknown> = {};
     for (const [key, val] of Object.entries(payload as Record<string, unknown>)) {
-      if (typeof val === 'string' && (key === 'fileUrl' || key === 'reportUrl' || key === 'licenseDocumentUrl' || key === 'labLicenseDocumentUrl' || key === 'url')) {
+      if (typeof val === 'string' && (key === 'fileUrl' || key === 'reportUrl' || key === 'paymentProofUrl' || key === 'licenseDocumentUrl' || key === 'labLicenseDocumentUrl' || key === 'url')) {
         out[key] = signPrivateFileUrl(val, ttlSeconds);
       } else if (val && typeof val === 'object') {
         out[key] = signPrivateUrlsInPayload(val, ttlSeconds);

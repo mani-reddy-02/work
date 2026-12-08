@@ -195,6 +195,132 @@ export const authApi = {
       };
     }
   },
+
+  /**
+   * POST /api/v1/auth/forgot-password/send-otp
+   * Dispatches a WhatsApp OTP to the user's registered phone number for password reset.
+   */
+  async forgotPasswordSendOtp(
+    identifier: string,
+    role?: string
+  ): Promise<{
+    success: boolean;
+    phone?: string;
+    maskedPhone?: string;
+    cooldownSeconds?: number;
+    message?: string;
+    error?: string;
+  }> {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/forgot-password/send-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier: identifier.trim(),
+          ...(role ? { role } : {}),
+        }),
+      });
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.success) {
+        return {
+          success: false,
+          error: data?.error?.message || 'Failed to dispatch WhatsApp OTP. Please check your details.',
+        };
+      }
+
+      return {
+        success: true,
+        phone: data.data?.phone,
+        maskedPhone: data.data?.maskedPhone,
+        cooldownSeconds: data.data?.cooldownSeconds || 60,
+        message: data.data?.message || 'OTP sent successfully to your WhatsApp number',
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err.message || 'Network error while requesting WhatsApp OTP',
+      };
+    }
+  },
+
+  /**
+   * POST /api/v1/auth/forgot-password/verify-otp
+   * Verifies the 6-digit WhatsApp OTP for password reset.
+   */
+  async forgotPasswordVerifyOtp(
+    phone: string,
+    code: string
+  ): Promise<{ success: boolean; message?: string; error?: string }> {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/forgot-password/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: phone.replace(/\D/g, ''),
+          code: code.trim(),
+        }),
+      });
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.success) {
+        return {
+          success: false,
+          error: data?.error?.message || 'Invalid or expired WhatsApp OTP code',
+        };
+      }
+
+      return {
+        success: true,
+        message: data.data?.message || 'OTP verified successfully',
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err.message || 'Network error while verifying WhatsApp OTP',
+      };
+    }
+  },
+
+  /**
+   * POST /api/v1/auth/forgot-password/reset
+   * Resets password after WhatsApp OTP verification.
+   */
+  async forgotPasswordReset(payload: {
+    phone: string;
+    otp: string;
+    newPassword: string;
+  }): Promise<{ success: boolean; message?: string; error?: string }> {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/forgot-password/reset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: payload.phone.replace(/\D/g, ''),
+          otp: payload.otp.trim(),
+          newPassword: payload.newPassword,
+        }),
+      });
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.success) {
+        return {
+          success: false,
+          error: data?.error?.message || 'Failed to reset password',
+        };
+      }
+
+      return {
+        success: true,
+        message: data.data?.message || 'Password reset successfully',
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err.message || 'Network error while resetting password',
+      };
+    }
+  },
   
   /**
    * GET /api/v1/users/me

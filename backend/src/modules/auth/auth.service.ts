@@ -8,6 +8,7 @@ import { resolveCoordinatesForLocation } from '../../utils/geo';
 import { storageService } from '../../services/storage.service';
 import { AuditLogger } from '../../utils/auditLogger';
 import { validateUploadedDocument } from '../../utils/fileSigning';
+import { buildPhoneVariants, syncUserPhoneIfAvailable } from '../../utils/phone';
 
 const DOC_TITLES: Record<string, string> = {
   registrationCertificate: 'Hospital Registration Certificate',
@@ -534,7 +535,7 @@ export class AuthService {
   /**
    * Dispatches a WhatsApp OTP for password recovery if user exists
    */
-  static async forgotPasswordSendOtp(identifier: string) {
+  static async forgotPasswordSendOtp(identifier: string, selectedRole?: string) {
     const raw = (identifier || '').trim();
     if (!raw) {
       throw new Error('Please enter your registered mobile number or email');
@@ -542,49 +543,123 @@ export class AuthService {
 
     const isEmail = raw.includes('@');
     const cleanDigits = raw.replace(/\D/g, '');
+    const expectedDbRole = selectedRole?.trim()
+      ? UI_ROLE_TO_DB_ROLE[selectedRole.trim().toLowerCase()]
+      : undefined;
 
-    const searchConditions: any[] = [];
-    if (isEmail) {
-      searchConditions.push({ email: raw.toLowerCase() });
-    } else {
-      searchConditions.push({ phone: raw });
-      if (cleanDigits.length >= 10) {
-        const last10 = cleanDigits.slice(-10);
-        searchConditions.push({ phone: last10 });
-        searchConditions.push({ phone: `+91${last10}` });
-        searchConditions.push({ phone: `91${last10}` });
-      }
-    }
+    const searchConditions: any[] = isEmail
+      ? [{ email: { equals: raw, mode: 'insensitive' } }]
+      : buildPhoneVariants(raw).map((p) => ({ phone: p }));
 
-    const user = await prisma.user.findFirst({
+    let user = await prisma.user.findFirst({
       where: {
         OR: searchConditions,
       },
+      include: {
+        hospital: {
+          select: {
+            id: true,
+            name: true,
+            contactPhone: true,
+            contactEmail: true,
+            updatedAt: true,
+          },
+        },
+      },
     });
+
+    // Fallback: if hospital contactPhone/contactEmail was edited after registration, resolve the facility admin
+    if (!user && (!expectedDbRole || expectedDbRole === Role.HOSPITAL_ADMIN || expectedDbRole === Role.LAB_ADMIN)) {
+      const hospitalSearchConditions: any[] = isEmail
+        ? [{ contactEmail: { equals: raw, mode: 'insensitive' } }]
+        : buildPhoneVariants(raw).map((p) => ({ contactPhone: p }));
+
+      const hospital = await prisma.hospital.findFirst({
+        where: { OR: hospitalSearchConditions },
+        select: { id: true },
+      });
+
+      if (hospital) {
+        user = await prisma.user.findFirst({
+          where: {
+            hospitalId: hospital.id,
+            role: expectedDbRole || { in: [Role.HOSPITAL_ADMIN, Role.LAB_ADMIN] },
+          },
+          include: {
+            hospital: {
+              select: {
+                id: true,
+                name: true,
+                contactPhone: true,
+                contactEmail: true,
+                updatedAt: true,
+              },
+            },
+          },
+          orderBy: { createdAt: 'asc' },
+        });
+      }
+    }
 
     if (!user) {
       throw new Error('No user account found with this mobile number or email.');
     }
 
-    if (!user.phone) {
+    if (selectedRole && selectedRole.trim()) {
+      if (!expectedDbRole || expectedDbRole !== user.role) {
+        throw new Error('No active account found for the selected role with this mobile number or email.');
+      }
+    }
+
+    if (!user.active) {
+      throw new Error('Account is deactivated. Please contact your administrator.');
+    }
+
+    // For Hospital/Lab Admin accounts, honor updated facility contactPhone when configured as a valid mobile number
+    let targetOtpPhone = user.phone || '';
+    const isFacilityAdmin = user.role === Role.HOSPITAL_ADMIN || user.role === Role.LAB_ADMIN;
+    const hospPhone = user.hospital?.contactPhone?.trim() || '';
+    const hospDigits = hospPhone.replace(/\D/g, '');
+    const userDigits = (user.phone || '').replace(/\D/g, '');
+
+    if (isFacilityAdmin && hospDigits.length >= 10) {
+      const hospLast10 = hospDigits.slice(-10);
+      const userLast10 = userDigits.length >= 10 ? userDigits.slice(-10) : userDigits;
+      const matchedHospitalPhone = !isEmail && cleanDigits.length >= 10 && hospLast10 === cleanDigits.slice(-10);
+      const hospUpdatedAfterUser =
+        user.hospital?.updatedAt && user.updatedAt
+          ? new Date(user.hospital.updatedAt).getTime() > new Date(user.updatedAt).getTime()
+          : false;
+      const isLikelyIndianMobile = /^[6-9]\d{9}$/.test(hospLast10);
+
+      if (
+        !targetOtpPhone ||
+        matchedHospitalPhone ||
+        (hospLast10 !== userLast10 && (hospUpdatedAfterUser || isLikelyIndianMobile))
+      ) {
+        targetOtpPhone = hospPhone;
+      }
+    }
+
+    if (!targetOtpPhone) {
       throw new Error('This account does not have a registered mobile number for WhatsApp recovery.');
     }
 
     const { WhatsAppOtpService } = await import('../whatsapp/whatsapp-otp.service');
-    const result = await WhatsAppOtpService.requestOtp(user.phone);
+    const result = await WhatsAppOtpService.requestOtp(targetOtpPhone);
 
     if (!result.success) {
       throw new Error(result.message || 'Failed to dispatch WhatsApp OTP. Please try again.');
     }
 
-    const cleanUserPhone = user.phone.replace(/\D/g, '');
-    const maskedPhone = cleanUserPhone.length >= 10
-      ? `+91 ******${cleanUserPhone.slice(-4)}`
-      : user.phone;
+    const cleanTargetPhone = targetOtpPhone.replace(/\D/g, '');
+    const maskedPhone = cleanTargetPhone.length >= 10
+      ? `+91 ******${cleanTargetPhone.slice(-4)}`
+      : targetOtpPhone;
 
     return {
       message: result.message || 'OTP sent successfully to your WhatsApp number',
-      phone: cleanUserPhone,
+      phone: cleanTargetPhone,
       maskedPhone,
       cooldownSeconds: result.cooldownSeconds || 60,
     };
@@ -624,21 +699,40 @@ export class AuthService {
       throw new Error(verifyResult.message || 'Invalid or expired WhatsApp OTP');
     }
 
-    // Find the user
-    const last10 = cleanPhone.slice(-10);
-    const user = await prisma.user.findFirst({
+    // Find the user directly or via updated hospital contactPhone
+    const phoneVariants = buildPhoneVariants(cleanPhone);
+    let user = await prisma.user.findFirst({
       where: {
-        OR: [
-          { phone: cleanPhone },
-          { phone: last10 },
-          { phone: `+91${last10}` },
-          { phone: `91${last10}` },
-        ],
+        OR: phoneVariants.map((p) => ({ phone: p })),
       },
     });
 
     if (!user) {
+      const hospital = await prisma.hospital.findFirst({
+        where: {
+          OR: phoneVariants.map((p) => ({ contactPhone: p })),
+        },
+        select: { id: true },
+      });
+
+      if (hospital) {
+        user = await prisma.user.findFirst({
+          where: {
+            hospitalId: hospital.id,
+            role: { in: [Role.HOSPITAL_ADMIN, Role.LAB_ADMIN] },
+            active: true,
+          },
+          orderBy: { createdAt: 'asc' },
+        });
+      }
+    }
+
+    if (!user) {
       throw new Error('User account not found for this mobile number.');
+    }
+
+    if (!user.active) {
+      throw new Error('Account is deactivated. Please contact your administrator.');
     }
 
     // Hash and update password
@@ -647,6 +741,13 @@ export class AuthService {
       where: { id: user.id },
       data: { passwordHash },
     });
+
+    // If reset was verified against an updated hospital contactPhone, sync user.phone safely
+    const last10 = cleanPhone.slice(-10);
+    const existingDigits = (user.phone || '').replace(/\D/g, '');
+    if (!existingDigits || existingDigits.slice(-10) !== last10) {
+      await syncUserPhoneIfAvailable(user.id, last10).catch(() => false);
+    }
 
     // Invalidate/consume the OTP
     await WhatsAppOtpService.consumeOtp(cleanPhone);

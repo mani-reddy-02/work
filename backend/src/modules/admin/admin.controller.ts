@@ -5,6 +5,7 @@ import { VideoService } from '../video/video.service';
 import { sendNotification } from '../notifications/notifications.service';
 import { resolveCoordinatesForLocation } from '../../utils/geo';
 import { AuditLogger } from '../../utils/auditLogger';
+import { syncUserPhoneIfAvailable } from '../../utils/phone';
 import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
@@ -894,13 +895,16 @@ export const updateHospital = async (req: Request, res: Response, next: NextFunc
       address: data.address || data.addressLine1,
     });
 
+    const nextContactPhone = data.phone !== undefined ? data.phone : data.contactPhone;
+    const nextContactEmail = data.email !== undefined ? data.email : data.contactEmail;
+
     const updateData: any = {
       name: data.name,
       businessType: data.businessType,
       facilityType: data.facilityType,
       registrationNumber: data.registrationNumber,
-      contactEmail: data.email,
-      contactPhone: data.phone,
+      contactEmail: nextContactEmail,
+      contactPhone: nextContactPhone,
       addressLine1: data.address || data.addressLine1,
       city: data.city,
       state: data.state,
@@ -916,6 +920,22 @@ export const updateHospital = async (req: Request, res: Response, next: NextFunc
       where: { id: id as string },
       data: updateData
     });
+
+    if (nextContactPhone && String(nextContactPhone).trim()) {
+      const facilityAdmin = await prisma.user.findFirst({
+        where: {
+          hospitalId: updatedHospital.id,
+          role: { in: [Role.HOSPITAL_ADMIN, Role.LAB_ADMIN] },
+          active: true,
+        },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+      });
+      if (facilityAdmin) {
+        await syncUserPhoneIfAvailable(facilityAdmin.id, String(nextContactPhone)).catch(() => false);
+      }
+    }
+
     res.json({ success: true, data: updatedHospital });
   } catch (error) {
     next(error);

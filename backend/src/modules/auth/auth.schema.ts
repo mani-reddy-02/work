@@ -102,6 +102,7 @@ export const registerSchema = z.object({
 export const forgotPasswordSendOtpSchema = z.object({
   body: z.object({
     identifier: z.string().min(3, 'Email or mobile number is required'),
+    role: z.string().optional(),
   }),
 });
 

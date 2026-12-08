@@ -1,7 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../config/prisma';
+import { Role } from '@prisma/client';
 import { updateHospitalProfileSchema } from './hospital-profile.schema';
 import { resolveCoordinatesForLocation } from '../../utils/geo';
+import { syncUserPhoneIfAvailable } from '../../utils/phone';
 
 /**
  * Format a Hospital record into the authoritative profile response structure
@@ -297,6 +299,16 @@ export const updateHospitalProfile = async (req: Request, res: Response, next: N
         },
       },
     });
+
+    // Keep hospital/lab admin recovery phone aligned when hospital contactPhone is updated
+    if (
+      phoneVal &&
+      phoneVal.trim() &&
+      req.user?.id &&
+      (req.user.role === Role.HOSPITAL_ADMIN || req.user.role === Role.LAB_ADMIN)
+    ) {
+      await syncUserPhoneIfAvailable(req.user.id, phoneVal).catch(() => false);
+    }
 
     return res.status(200).json({
       success: true,

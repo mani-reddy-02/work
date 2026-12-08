@@ -109,8 +109,7 @@ export const viewFileHandler = (bucket: StorageBucket) => {
       // Allow verified MediQuee web portals (e.g. https://mediquee.in embedding https://api.mediquee.in) to preview reports/licenses in iframes
       res.removeHeader('X-Frame-Options');
 
-      // Check if file exists locally
-      if (localFilePath) {
+      const applyInlineHeaders = () => {
         // Prevent untrusted SVG script execution; allow server-generated e-prescription HTML only with strict sandbox CSP
         const safeMimeType = ext === '.svg' ? 'text/plain; charset=utf-8' : mimeType;
         const frameAncestors = "frame-ancestors 'self' https://mediquee.in https://*.mediquee.in http://localhost:* http://127.0.0.1:*";
@@ -123,6 +122,11 @@ export const viewFileHandler = (bucket: StorageBucket) => {
         res.setHeader('Content-Disposition', `inline; filename="${safeHeaderFileName}"`);
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cache-Control', 'private, no-store');
+      };
+
+      // Check if file exists locally
+      if (localFilePath) {
+        applyInlineHeaders();
         return fs.createReadStream(localFilePath).pipe(res);
       }
 
@@ -130,6 +134,15 @@ export const viewFileHandler = (bucket: StorageBucket) => {
       if (PRIVATE_BUCKETS.has(bucket)) {
         const signedUrl = await storageService.createSupabaseSignedUrl(bucket, fileName, 120);
         if (signedUrl) {
+          // Supabase Storage forces text/plain on .html files; stream server-generated HTML e-prescriptions directly with sandboxed text/html + CSP
+          if (ext === '.html') {
+            const upstreamRes = await fetch(signedUrl, { signal: AbortSignal.timeout(8000) });
+            if (upstreamRes.ok) {
+              const htmlBuf = Buffer.from(await upstreamRes.arrayBuffer());
+              applyInlineHeaders();
+              return res.send(htmlBuf);
+            }
+          }
           res.setHeader('Cache-Control', 'private, no-store');
           return res.redirect(302, signedUrl);
         }

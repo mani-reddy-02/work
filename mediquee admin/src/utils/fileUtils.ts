@@ -7,7 +7,10 @@ export function resolveFileUrl(url?: string | null): string {
   if (url.startsWith('http://') || url.startsWith('https://')) {
     return url;
   }
-  const backendBase = (import.meta as any).env?.VITE_API_URL?.replace('/api/v1', '') || 'http://localhost:5000';
+  const configuredBase = (import.meta as any).env?.VITE_API_URL?.replace(/\/api\/v1\/?$/, '') || '';
+  const isMediqueeDomain =
+    typeof window !== 'undefined' && /^([a-z0-9-]+\.)?mediquee\.in$/i.test(window.location.hostname);
+  const backendBase = configuredBase || (isMediqueeDomain ? 'https://api.mediquee.in' : '');
   return `${backendBase}${url.startsWith('/') ? '' : '/'}${url}`;
 }
 

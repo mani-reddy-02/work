@@ -10,6 +10,7 @@ import { motion, AnimatePresence } from "framer-motion"
 import { StatusBadge } from "@/components/lab/LabUI"
 import { cn, formatPatientAddress } from "@/lib/utils"
 import { labApi } from "@/services/labApi"
+import { resolveFileUrl } from "@/utils/fileUtils"
 import { useToast } from "@/context/ToastContext"
 import { HospitalCallModal } from "@/components/common/HospitalCallModal"
 import { maskPhoneNumber } from "@/services/callApi"
@@ -280,10 +281,7 @@ export function LabOrderDetail() {
     : bookedDateStr
 
   // Report File handling
-  const apiBase = (import.meta as any).env.VITE_API_URL?.replace('/api/v1', '') || 'http://localhost:5000'
-  const reportUrl = booking.reportUrl
-    ? (booking.reportUrl.startsWith('http') ? booking.reportUrl : `${apiBase}${booking.reportUrl.startsWith('/') ? '' : '/'}${booking.reportUrl}`)
-    : null
+  const reportUrl = booking.reportUrl ? resolveFileUrl(booking.reportUrl) : null
   const isReportPdf = reportUrl ? reportUrl.toLowerCase().includes('.pdf') : false
 
   return (

@@ -168,14 +168,14 @@ export const whatsappOtpLogin = async (req: Request, res: Response, next: NextFu
 
 export const forgotPasswordSendOtp = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { identifier } = req.body;
-    const result = await AuthService.forgotPasswordSendOtp(identifier);
+    const { identifier, role } = req.body;
+    const result = await AuthService.forgotPasswordSendOtp(identifier, role);
     res.json({
       success: true,
       data: result,
     });
   } catch (error: any) {
-    const isNotFound = error.message?.includes('No user account found');
+    const isNotFound = error.message?.includes('No user account found') || error.message?.includes('No active account found');
     res.status(isNotFound ? 404 : 400).json({
       success: false,
       error: {
