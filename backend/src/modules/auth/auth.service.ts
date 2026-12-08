@@ -38,7 +38,7 @@ const UI_ROLE_TO_DB_ROLE: Record<string, Role> = {
 const failedLoginAttempts = new Map<string, { count: number; lockedUntil?: number }>();
 
 export class AuthService {
-  static async login(identifier: string, password: string, selectedRole?: string) {
+  static async login(identifier: string, password: string, selectedRole?: string, otp?: string) {
     const normIdentifier = identifier.toLowerCase().trim();
     const attemptRecord = failedLoginAttempts.get(normIdentifier);
     if (attemptRecord?.lockedUntil && attemptRecord.lockedUntil > Date.now()) {
@@ -115,9 +115,82 @@ export class AuthService {
       }
     }
 
+    if (user.role === Role.SUPER_ADMIN && process.env.AUTH_SUPER_ADMIN_REQUIRE_OTP === 'true') {
+      if (!user.phone) {
+        throw new Error('SUPER_ADMIN_MFA_PHONE_MISSING');
+      }
+      const { WhatsAppOtpService } = await import('../whatsapp/whatsapp-otp.service');
+      if (!otp || !otp.trim()) {
+        await WhatsAppOtpService.requestOtp(user.phone).catch(() => null);
+        throw new Error('MFA_REQUIRED');
+      }
+      const otpCheck = await WhatsAppOtpService.verifyOtp(user.phone, otp.trim(), { allowAlreadyVerified: false });
+      if (!otpCheck.valid) {
+        throw new Error('INVALID_MFA_OTP');
+      }
+      await WhatsAppOtpService.consumeOtp(user.phone);
+    }
+
+    const expiresIn = user.role === Role.SUPER_ADMIN ? '2h' : (env.JWT_EXPIRES_IN as any);
+    const token = jwt.sign({ userId: user.id }, env.JWT_SECRET as string, { expiresIn });
+
+    return {
+      token,
+      role: user.role,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        role: user.role,
+        hospitalId: user.hospitalId,
+      },
+    };
+  }
+
+  static async whatsappOtpLogin(phone: string, code: string) {
+    const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length < 10) {
+      throw new Error('Valid 10-digit mobile number is required');
+    }
+
+    const { WhatsAppOtpService } = await import('../whatsapp/whatsapp-otp.service');
+    const verifyResult = await WhatsAppOtpService.verifyOtp(phone, code.trim(), { allowAlreadyVerified: false });
+    if (!verifyResult.valid) {
+      throw new Error(verifyResult.message || 'Invalid or expired WhatsApp OTP');
+    }
+
+    const user = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { phone: cleanPhone },
+          { phone: `+91${cleanPhone}` },
+          { phone: phone.trim() },
+        ],
+      },
+    });
+
+    if (!user) {
+      return {
+        exists: false as const,
+        verified: true,
+        phone: cleanPhone,
+      };
+    }
+
+    if (!user.active) {
+      throw new Error('Account is deactivated');
+    }
+
+    if (user.role !== Role.PATIENT) {
+      throw new Error('PORTAL_ROLE_MISMATCH');
+    }
+
+    await WhatsAppOtpService.consumeOtp(phone);
     const token = jwt.sign({ userId: user.id }, env.JWT_SECRET as string, { expiresIn: env.JWT_EXPIRES_IN as any });
 
     return {
+      exists: true as const,
       token,
       role: user.role,
       user: {

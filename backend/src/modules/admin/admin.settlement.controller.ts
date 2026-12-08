@@ -782,8 +782,27 @@ export const processManualPayout = async (req: Request, res: Response, next: Nex
       notes,
       proofAttachmentId,
       proofFile,
-      exceptionReason
+      exceptionReason,
+      confirmPassword,
     } = req.body;
+
+    if (process.env.REQUIRE_PAYOUT_REAUTH === 'true' || confirmPassword !== undefined) {
+      if (!confirmPassword || typeof confirmPassword !== 'string') {
+        return res.status(401).json({
+          success: false,
+          error: { code: 'REAUTH_REQUIRED', message: 'Super Admin password confirmation is required before releasing payout.' },
+        });
+      }
+      const adminRecord = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { passwordHash: true } });
+      const bcrypt = await import('bcryptjs');
+      const ok = adminRecord ? await bcrypt.default.compare(confirmPassword, adminRecord.passwordHash) : false;
+      if (!ok) {
+        return res.status(401).json({
+          success: false,
+          error: { code: 'INVALID_REAUTH', message: 'Incorrect Super Admin password confirmation.' },
+        });
+      }
+    }
 
     const ref = (transferReference || '').trim();
     const exReason = (exceptionReason || '').trim();

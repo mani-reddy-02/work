@@ -123,7 +123,7 @@ const DoctorDetails: React.FC = () => {
           <div>
             <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
               Dr. {doctor.name}
-              <StatusBadge status={doctor.active ? 'VERIFIED' : 'PENDING'} />
+              <StatusBadge status={doctor.active && doctor.licenseNumber && doctor.licenseDocumentUrl ? 'VERIFIED' : 'PENDING'} />
             </h1>
             <p className="text-sm text-slate-500">Doctor ID: {doctor.id}</p>
           </div>

@@ -40,15 +40,35 @@ const fetchNotifications = async () => {
   }
 };
 
-const initSSE = () => {
-  if (sseConnection) return;
+let sseConnecting = false;
+
+const initSSE = async () => {
+  if (sseConnection || sseConnecting) return;
   const token = localStorage.getItem('mediquee_token');
   if (!token) return;
 
-  const url = new URL(`${API_BASE_URL}/notifications/stream`, window.location.origin);
-  url.searchParams.set('token', token);
+  sseConnecting = true;
+  try {
+    const ticketRes = await fetch(`${API_BASE_URL}/notifications/stream-ticket`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const ticketJson = await ticketRes.json().catch(() => null);
+    const ticket = ticketJson?.data?.ticket;
+    if (!ticketRes.ok || !ticket) {
+      sseConnecting = false;
+      return;
+    }
 
-  sseConnection = new EventSource(url.toString());
+    const url = new URL(`${API_BASE_URL}/notifications/stream`, window.location.origin);
+    url.searchParams.set('ticket', ticket);
+
+    sseConnection = new EventSource(url.toString());
+  } catch {
+    sseConnecting = false;
+    return;
+  }
+  sseConnecting = false;
 
   sseConnection.onmessage = (event) => {
     try {

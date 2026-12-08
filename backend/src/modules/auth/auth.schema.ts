@@ -7,6 +7,7 @@ export const loginSchema = z.object({
     phone: z.string().optional(),
     password: z.string().min(1, 'Password is required'),
     role: z.string().optional(),
+    otp: z.string().optional(),
   }).refine((data) => !!(data.identifier || data.email || data.phone), {
     message: 'Email, phone, or identifier is required',
     path: ['identifier'],

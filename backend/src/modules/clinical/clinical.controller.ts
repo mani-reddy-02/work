@@ -268,6 +268,7 @@ export const getPatientHistory = async (req: Request, res: Response, next: NextF
         ...(hospitalId ? { hospitalId } : {}),
         OR: whereConditions
       },
+      take: 200,
       include: {
         doctor: {
           select: { id: true, name: true, designation: true, avatar: true, specialization: true }

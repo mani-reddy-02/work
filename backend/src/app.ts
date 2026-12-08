@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
+import rateLimit from 'express-rate-limit';
 import path from 'path';
 import apiRouter from './routes';
 import { errorHandler } from './middleware/errorHandler';
@@ -82,10 +83,10 @@ app.use(express.json({
 }));
 app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 
-// Sanitize query parameters in HTTP access logs to redact secrets/tokens
+// Sanitize query parameters in HTTP access logs to redact secrets/tokens/OTPs/signatures
 morgan.token('url', (req: express.Request) => {
   const rawUrl = req.originalUrl || req.url || '';
-  return rawUrl.replace(/([?&](?:token|verify_token|key|secret|password)=)[^&]+/gi, '$1[REDACTED]');
+  return rawUrl.replace(/([?&](?:token|verify_token|key|secret|password|sig|code|otp|ticket)=)[^&]+/gi, '$1[REDACTED]');
 });
 app.use(morgan('dev'));
 
@@ -136,10 +137,24 @@ const signAuthenticatedFileUrls: express.RequestHandler = (req, res, next) => {
   next();
 };
 
+// Global fallback API rate limiter (300 req/min per IP)
+const globalApiRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => env.NODE_ENV === 'test',
+  statusCode: 429,
+  message: {
+    success: false,
+    error: { code: 'TOO_MANY_REQUESTS', message: 'Too many requests. Please slow down.' },
+  },
+});
+
 // API Routes (supports /api/v1, /v1, and /api prefixes)
-app.use('/api/v1', signAuthenticatedFileUrls, apiRouter);
-app.use('/v1', signAuthenticatedFileUrls, apiRouter);
-app.use('/api', signAuthenticatedFileUrls, apiRouter);
+app.use('/api/v1', globalApiRateLimiter, signAuthenticatedFileUrls, apiRouter);
+app.use('/v1', globalApiRateLimiter, signAuthenticatedFileUrls, apiRouter);
+app.use('/api', globalApiRateLimiter, signAuthenticatedFileUrls, apiRouter);
 
 // Global Error Handler
 app.use(errorHandler);

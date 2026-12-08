@@ -190,6 +190,11 @@ export function Register() {
     const subscription = watch((value: any) => {
       // Create a copy without file objects to save to localStorage
       const draftToSave = { ...value };
+      if (draftToSave.account) {
+        draftToSave.account = { ...draftToSave.account };
+        delete draftToSave.account.password;
+        delete draftToSave.account.confirmPassword;
+      }
       delete draftToSave.hospitalVerification;
       delete draftToSave.labVerification;
       localStorage.setItem(DRAFT_KEY, JSON.stringify(draftToSave));

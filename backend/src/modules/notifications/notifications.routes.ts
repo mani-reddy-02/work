@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/auth';
 import { 
+  issueStreamTicket,
   streamNotifications, 
   getNotifications, 
   getUnreadCount, 
@@ -11,7 +12,8 @@ import {
 
 const router = Router();
 
-// Real-time SSE event stream (authenticated via Bearer header or ?token= query param)
+// Single-use opaque SSE ticket endpoint & real-time SSE event stream
+router.post('/stream-ticket', authenticate, issueStreamTicket);
 router.get('/stream', streamNotifications);
 
 // Protected REST operations

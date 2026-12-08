@@ -29,11 +29,19 @@ function resolvePoolMax(urlString?: string): number {
 
 const connTimeoutMs = Number(process.env.DB_CONN_TIMEOUT_MS) || 10000;
 
+const sslCaEnv = process.env.DATABASE_SSL_CA?.trim();
+const sslOptions: { rejectUnauthorized: boolean; ca?: string } = sslCaEnv
+  ? {
+      rejectUnauthorized: true,
+      ca: sslCaEnv.includes('BEGIN CERTIFICATE') ? sslCaEnv : require('fs').readFileSync(sslCaEnv, 'utf8'),
+    }
+  : {
+      rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED === 'true',
+    };
+
 const pool = new Pool({
   connectionString,
-  ssl: {
-    rejectUnauthorized: false
-  },
+  ssl: sslOptions,
   max: resolvePoolMax(connectionString),
   idleTimeoutMillis: 15000,
   connectionTimeoutMillis: connTimeoutMs,

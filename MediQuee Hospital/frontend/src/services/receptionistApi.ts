@@ -286,8 +286,7 @@ export const receptionistApi = {
    * Searches for existing patients by name or phone.
    * NOTE: Patient model does not exist yet — returns empty for now.
    */
-  async searchPatients(query: string): Promise<Patient[]> {
-    console.log('[API Call] GET /api/patients/search?q=' + query);
+  async searchPatients(_query: string): Promise<Patient[]> {
     return [];
   },
 

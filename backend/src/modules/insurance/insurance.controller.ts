@@ -1,44 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../config/prisma';
-import path from 'path';
-import fs from 'fs';
 import { z } from 'zod';
 import { Role } from '@prisma/client';
 import { sendNotification } from '../notifications/notifications.service';
-
-const UPLOADS_DIR = path.join(process.cwd(), 'uploads/icons');
-if (!fs.existsSync(UPLOADS_DIR)) {
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-}
+import { processIconUpload } from '../../utils/iconUpload';
 
 export function processInsuranceIcon(iconData: string | undefined | null): string | undefined {
-  if (!iconData) return undefined;
-  const trimmed = iconData.trim();
-  if (!trimmed) return undefined;
-
-  // If already a hosted URL or relative uploads/icons path, keep it
-  if (
-    trimmed.startsWith('/uploads/') ||
-    trimmed.startsWith('/icons/') ||
-    trimmed.startsWith('http://') ||
-    trimmed.startsWith('https://')
-  ) {
-    return trimmed;
-  }
-
-  // Handle base64 image data
-  if (trimmed.startsWith('data:image')) {
-    const matches = trimmed.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
-    if (!matches || matches.length !== 3) return undefined;
-    const extension = matches[1].includes('jpeg') || matches[1].includes('jpg') ? 'jpg' : 'png';
-    const fileBuffer = Buffer.from(matches[2], 'base64');
-    const safeFileName = `${Date.now()}-insurance-icon.${extension}`;
-    const filePath = path.join(UPLOADS_DIR, safeFileName);
-    fs.writeFileSync(filePath, fileBuffer);
-    return `/uploads/icons/${safeFileName}`;
-  }
-
-  return trimmed;
+  return processIconUpload(iconData, { prefix: 'insurance' });
 }
 
 const urlRegex = /^https?:\/\/.+/i;

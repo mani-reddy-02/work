@@ -350,7 +350,6 @@ export const getLaboratoryById = async (req: Request, res: Response, next: NextF
         ]
       },
       include: {
-        verifications: true,
         labs: {
           include: {
             schedules: true,
@@ -371,7 +370,7 @@ export const getLaboratoryById = async (req: Request, res: Response, next: NextF
 
     if (hospitalLab) {
       isStandalone = hospitalLab.businessType === BusinessType.LABORATORY;
-      verifications = hospitalLab.verifications || [];
+      verifications = [];
       if (hospitalLab.labs && hospitalLab.labs.length > 0) {
         schedules = hospitalLab.labs[0].schedules || [];
         labLicenseNumber = hospitalLab.labs[0].labLicenseNumber;
@@ -394,11 +393,7 @@ export const getLaboratoryById = async (req: Request, res: Response, next: NextF
       labRecord = await prisma.lab.findUnique({
         where: { id },
         include: {
-          hospital: {
-            include: {
-              verifications: true
-            }
-          },
+          hospital: true,
           schedules: true,
           platformDepartment: true
         }
@@ -416,7 +411,7 @@ export const getLaboratoryById = async (req: Request, res: Response, next: NextF
       labLicenseNumber = labRecord.labLicenseNumber;
       labLicenseDocumentUrl = labRecord.labLicenseDocumentUrl;
       licenseValidUntil = labRecord.licenseValidUntil;
-      verifications = labRecord.hospital?.verifications || [];
+      verifications = [];
       if (labRecord.hospital) {
         associatedHospital = {
           id: labRecord.hospital.id,
@@ -461,12 +456,13 @@ export const getLaboratoryById = async (req: Request, res: Response, next: NextF
       logoUrl: hospitalLab?.logoUrl || null,
       status: hospitalLab ? 'Active' : (labRecord?.status || 'Active'),
       verificationStatus: baseRecord.verificationStatus || 'APPROVED',
+      isVerified: (baseRecord.verificationStatus || 'APPROVED') === 'APPROVED' || baseRecord.verificationStatus === 'VERIFIED',
       cancellationReason: baseRecord.cancellationReason || null,
       cancelledAt: baseRecord.cancelledAt ? baseRecord.cancelledAt.toISOString() : null,
-      registrationNumber: hospitalLab?.registrationNumber || null,
+      registrationNumber: null,
       establishedYear: hospitalLab?.establishedYear || null,
-      labLicenseNumber: labLicenseNumber || hospitalLab?.registrationNumber || null,
-      labLicenseDocumentUrl: labLicenseDocumentUrl || null,
+      labLicenseNumber: null,
+      labLicenseDocumentUrl: null,
       licenseValidUntil: licenseValidUntil ? licenseValidUntil.toISOString() : null,
       contactPhone: baseRecord.contactPhone || hospitalLab?.contactPhone || '—',
       contactEmail: hospitalLab?.contactEmail || labRecord?.email || '—',
@@ -499,12 +495,7 @@ export const getLaboratoryById = async (req: Request, res: Response, next: NextF
         const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
         return days.indexOf(a.dayOfWeek) - days.indexOf(b.dayOfWeek);
       }),
-      verifications: verifications.map(v => ({
-        id: v.id,
-        documentType: v.documentType,
-        fileUrl: v.fileUrl,
-        createdAt: v.createdAt.toISOString()
-      })),
+      verifications: [],
       tests: offerings.map((o: any) => ({
         id: o.platformTest?.id || o.id,
         name: o.platformTest?.name || 'Diagnostic Test',

@@ -11,6 +11,9 @@ import videoRouter from '../modules/video/video.routes';
 import whatsappRouter from '../modules/whatsapp/whatsapp.routes';
 import { changePassword } from '../modules/users/users.controller';
 import { updateLabBookingStatus } from '../modules/laboratories/lab-bookings.controller';
+import homeNursingRouter from '../modules/home-nursing/home-nursing.routes';
+import notificationsRouter from '../modules/notifications/notifications.routes';
+import { processIconUpload } from '../utils/iconUpload';
 
 async function runTests() {
   console.log('🛡️ Running IDOR, SSRF & Access Control Regression Tests...');
@@ -38,6 +41,9 @@ async function runTests() {
   let fetchCalled = false;
 
   (prisma.user as any).findUnique = async ({ where }: any) => {
+    if (where.id === 'patient-b') {
+      return { id: 'patient-b', role: 'PATIENT', active: true, hospitalId: null, hospital: null };
+    }
     if (where.id === 'hosp-b-admin') {
       return { id: 'hosp-b-admin', role: 'HOSPITAL_ADMIN', active: true, hospitalId: 'hosp-b', hospital: { verificationStatus: 'APPROVED' } };
     }
@@ -82,6 +88,8 @@ async function runTests() {
   app.use('/api/v1/diseases', diseasesRouter);
   app.use('/api/v1/video', videoRouter);
   app.use('/api/v1/whatsapp', whatsappRouter);
+  app.use('/api/v1/home-nursing', homeNursingRouter);
+  app.use('/api/v1/notifications', notificationsRouter);
   app.post('/test/change-password', (req: any, _res, next) => { req.user = { id: 'patient-b' }; next(); }, changePassword);
   app.patch('/test/lab-bookings/:id/status', (req: any, _res, next) => { req.user = { id: 'hosp-a-admin', role: 'HOSPITAL_ADMIN', hospitalId: 'hosp-a' }; next(); }, updateLabBookingStatus);
 
@@ -156,6 +164,26 @@ async function runTests() {
       body: JSON.stringify({ status: 'COMPLETED', reportUrl: 'javascript:alert(1)' }),
     });
     assert.strictEqual(repRes.status, 400);
+
+    // 10. processIconUpload rejects SVG/HTML payloads
+    assert.throws(() => processIconUpload('data:image/svg+xml;base64,PHN2Zy8+'), { statusCode: 400 });
+
+    // 11. PATIENT blocked on /home-nursing/nurse/dashboard via router requireRole
+    const nurseRes = await fetch(`${base}/api/v1/home-nursing/nurse/dashboard`, {
+      headers: { Authorization: `Bearer ${patientBToken}` },
+    });
+    assert.strictEqual(nurseRes.status, 403);
+
+    // 12. SSE rejects raw ?token=<jwt> and accepts single-use POST /stream-ticket
+    const sseTokenRes = await fetch(`${base}/api/v1/notifications/stream?token=${encodeURIComponent(patientBToken)}`);
+    assert.strictEqual(sseTokenRes.status, 401);
+    const ticketRes = await fetch(`${base}/api/v1/notifications/stream-ticket`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${patientBToken}` },
+    });
+    assert.strictEqual(ticketRes.status, 200);
+    const ticketJson: any = await ticketRes.json();
+    assert.ok(ticketJson?.data?.ticket);
 
     console.log('✅ All IDOR, SSRF & Access Control Regression Tests Passed!');
   } finally {

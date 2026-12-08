@@ -9,6 +9,8 @@ const AdminLogin: React.FC = () => {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [otp, setOtp] = useState('');
+  const [mfaRequired, setMfaRequired] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -23,12 +25,13 @@ const AdminLogin: React.FC = () => {
     setIsLoading(true);
     setError('');
 
-    const res = await login(email.trim(), password);
+    const res = await login(email.trim(), password, mfaRequired ? otp.trim() : undefined);
     setIsLoading(false);
 
     if (res.success) {
       navigate('/admin/dashboard');
     } else {
+      if (res.mfaRequired) setMfaRequired(true);
       setError(res.error || 'Authentication failed. Please verify credentials.');
     }
   };
@@ -108,6 +111,29 @@ const AdminLogin: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {mfaRequired && (
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Admin WhatsApp OTP (2FA)
+                </label>
+                <div className="mt-1.5">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={otp}
+                    onChange={(e) => {
+                      setOtp(e.target.value.replace(/\D/g, '').slice(0, 6));
+                      if (error) setError('');
+                    }}
+                    placeholder="Enter 6-digit OTP"
+                    required
+                    className="appearance-none block w-full px-4 py-3 bg-slate-950 border border-blue-500/40 rounded-xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 sm:text-sm font-bold tracking-widest transition-all"
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="pt-2">
               <button

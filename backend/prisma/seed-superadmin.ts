@@ -4,6 +4,9 @@ import bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 
 async function main() {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_SEED_SUPERADMIN !== 'true') {
+    throw new Error('Refusing to run seed-superadmin in production unless ALLOW_SEED_SUPERADMIN=true.');
+  }
   const email = (process.env.SEED_ADMIN_EMAIL || 'admin@mediquee.com').trim();
   const plainPassword = process.env.SEED_ADMIN_PASSWORD;
   if (!plainPassword || plainPassword.length < 12) {

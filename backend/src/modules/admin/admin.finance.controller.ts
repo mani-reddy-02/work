@@ -20,6 +20,7 @@ export const getTransactions = async (req: Request, res: Response, next: NextFun
     const opBookings = await prisma.oPBooking.findMany({
       where: { isWalkIn: false, payoutEligible: true, ...dateFilter },
       orderBy: { createdAt: 'desc' },
+      take: 1000,
       include: {
         hospital: { select: { id: true, name: true, hospitalShare: true, businessType: true } },
         patient: { select: { id: true, name: true } },
@@ -31,6 +32,7 @@ export const getTransactions = async (req: Request, res: Response, next: NextFun
     const labBookings = await prisma.labBooking.findMany({
       where: { ...dateFilter },
       orderBy: { createdAt: 'desc' },
+      take: 1000,
       include: {
         hospital: { select: { id: true, name: true, hospitalShare: true, businessType: true } },
         patient: { select: { id: true, name: true } }
@@ -40,6 +42,7 @@ export const getTransactions = async (req: Request, res: Response, next: NextFun
     const nursingBookings = await prisma.homeNursingBooking.findMany({
       where: { ...dateFilter },
       orderBy: { createdAt: 'desc' },
+      take: 1000,
       include: {
         hospital: { select: { id: true, name: true, hospitalShare: true, businessType: true } },
         user: { select: { id: true, name: true } }

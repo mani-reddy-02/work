@@ -179,11 +179,7 @@ export const useAuth = () => {
       }
     }
 
-    // Fallback if called without arguments (e.g. mock test backwards compatibility)
-    isGlobalLoggedIn = true;
-    localStorage.setItem('mediquee_is_logged_in', 'true');
-    notifyListeners();
-    return { success: true };
+    return { success: false, error: 'Credentials are required.' };
   };
 
   const sendWhatsAppOtp = async (phone: string) => {
@@ -344,6 +340,55 @@ export const useAuth = () => {
     }
   };
 
+  const loginWithWhatsAppOtp = async (phone: string, code: string) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/whatsapp/otp-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, code }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        return {
+          success: false,
+          error: json?.error?.message || 'Invalid or expired WhatsApp OTP',
+        };
+      }
+
+      if (json.data?.exists && json.data?.token) {
+        currentToken = json.data.token;
+        currentUser = json.data.user;
+        isGlobalLoggedIn = true;
+        isAuthLoading = false;
+
+        localStorage.setItem('mediquee_token', json.data.token);
+        localStorage.setItem('mediquee_is_logged_in', 'true');
+
+        if (json.data.user) {
+          updateGlobalProfile({
+            name: json.data.user.name,
+            email: json.data.user.email,
+            phone: json.data.user.phone || '',
+            dob: json.data.user.dob || '1990-01-01',
+            gender: json.data.user.gender || 'Not specified',
+            address: json.data.user.address || '',
+          });
+        }
+
+        initializeNotifications();
+        notifyListeners();
+        return { success: true, exists: true, user: json.data.user };
+      }
+
+      return { success: true, exists: false, phone: json.data?.phone || phone };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err.message || 'Network error while verifying OTP',
+      };
+    }
+  };
+
   const logout = () => {
     currentToken = null;
     currentUser = null;
@@ -361,6 +406,7 @@ export const useAuth = () => {
     isLoading: state.isLoading,
     user: state.user,
     login,
+    loginWithWhatsAppOtp,
     register,
     sendWhatsAppOtp,
     verifyWhatsAppOtp,

@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { env } from '../../config/env';
 import { prisma } from '../../config/prisma';
@@ -12,57 +13,112 @@ import {
   deleteAllNotifications as clearAllNotificationsService
 } from './notifications.service';
 
+interface SseStreamTicket {
+  userId: string;
+  role: Role;
+  hospitalId: string | null;
+  expiresAt: number;
+}
+
+const SSE_TICKET_TTL_MS = 30_000;
+const sseTicketStore = new Map<string, SseStreamTicket>();
+
+function pruneExpiredTickets() {
+  const now = Date.now();
+  for (const [k, v] of sseTicketStore.entries()) {
+    if (v.expiresAt <= now) sseTicketStore.delete(k);
+  }
+}
+
+/**
+ * POST /api/v1/notifications/stream-ticket
+ * Issues a single-use, 30-second opaque ticket so EventSource does not put Bearer JWTs in query strings.
+ */
+export const issueStreamTicket = async (req: Request, res: Response) => {
+  try {
+    pruneExpiredTickets();
+    const u = req.user!;
+    const ticket = crypto.randomBytes(24).toString('base64url');
+    sseTicketStore.set(ticket, {
+      userId: u.id,
+      role: u.role,
+      hospitalId: u.hospitalId ?? null,
+      expiresAt: Date.now() + SSE_TICKET_TTL_MS,
+    });
+    res.json({ success: true, data: { ticket, expiresInSeconds: 30 } });
+  } catch (error) {
+    console.error('[issueStreamTicket] Error:', error);
+    res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to create stream ticket' } });
+  }
+};
+
 /**
  * GET /api/v1/notifications/stream
  * Real-time Server-Sent Events (SSE) stream.
- * Authenticated via Bearer token header or ?token= query parameter (for EventSource).
- * Subscribes user with their verified role and hospital association.
+ * Authenticated via single-use ?ticket= query param or Authorization: Bearer header.
  */
 export const streamNotifications = async (req: Request, res: Response) => {
   let user: { id: string; role: Role; hospitalId: string | null } | null = null;
 
   try {
-    const token = (typeof req.query.token === 'string' ? req.query.token : null) ||
-      (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.split(' ')[1] : null);
-
-    if (!token) {
-      res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Authentication required' } });
-      return;
-    }
-
-    const decoded = jwt.verify(token, env.JWT_SECRET) as { userId: string };
-    const dbUser = await prisma.user.findUnique({
-      where: { id: decoded.userId },
-      select: {
-        id: true,
-        hospitalId: true,
-        role: true,
-        active: true,
-        hospital: { select: { verificationStatus: true } }
+    const ticketParam = typeof req.query.ticket === 'string' ? req.query.ticket.trim() : null;
+    if (ticketParam) {
+      pruneExpiredTickets();
+      const ticketData = sseTicketStore.get(ticketParam);
+      sseTicketStore.delete(ticketParam); // single-use consume
+      if (!ticketData || ticketData.expiresAt <= Date.now()) {
+        res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Invalid or expired stream ticket' } });
+        return;
       }
-    });
+      user = {
+        id: ticketData.userId,
+        role: ticketData.role,
+        hospitalId: ticketData.hospitalId,
+      };
+    } else {
+      const token = req.headers.authorization?.startsWith('Bearer ')
+        ? req.headers.authorization.split(' ')[1]
+        : null;
 
-    if (!dbUser || !dbUser.active) {
-      res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Invalid or inactive account' } });
-      return;
+      if (!token) {
+        res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Stream ticket or Bearer authentication required' } });
+        return;
+      }
+
+      const decoded = jwt.verify(token, env.JWT_SECRET) as { userId: string };
+      const dbUser = await prisma.user.findUnique({
+        where: { id: decoded.userId },
+        select: {
+          id: true,
+          hospitalId: true,
+          role: true,
+          active: true,
+          hospital: { select: { verificationStatus: true } }
+        }
+      });
+
+      if (!dbUser || !dbUser.active) {
+        res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Invalid or inactive account' } });
+        return;
+      }
+
+      if (
+        dbUser.hospitalId &&
+        dbUser.role !== Role.PATIENT &&
+        dbUser.role !== Role.SUPER_ADMIN &&
+        dbUser.hospital?.verificationStatus !== 'APPROVED' &&
+        dbUser.hospital?.verificationStatus !== 'VERIFIED'
+      ) {
+        res.status(403).json({ success: false, error: { code: 'ACCOUNT_PENDING_VERIFICATION', message: 'Hospital verification pending' } });
+        return;
+      }
+
+      user = {
+        id: dbUser.id,
+        role: dbUser.role,
+        hospitalId: dbUser.hospitalId
+      };
     }
-
-    if (
-      dbUser.hospitalId &&
-      dbUser.role !== Role.PATIENT &&
-      dbUser.role !== Role.SUPER_ADMIN &&
-      dbUser.hospital?.verificationStatus !== 'APPROVED' &&
-      dbUser.hospital?.verificationStatus !== 'VERIFIED'
-    ) {
-      res.status(403).json({ success: false, error: { code: 'ACCOUNT_PENDING_VERIFICATION', message: 'Hospital verification pending' } });
-      return;
-    }
-
-    user = {
-      id: dbUser.id,
-      role: dbUser.role,
-      hospitalId: dbUser.hospitalId
-    };
   } catch (error) {
     res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Invalid token' } });
     return;

@@ -21,7 +21,7 @@ interface AuthContextType {
   token: string | null;
   isLoggedIn: boolean;
   isLoading: boolean;
-  login: (identifier: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  login: (identifier: string, password: string, otp?: string) => Promise<{ success: boolean; mfaRequired?: boolean; error?: string }>;
   logout: () => void;
   setAdminUser: React.Dispatch<React.SetStateAction<AdminUser | null>>;
   refreshProfile: () => Promise<void>;
@@ -104,18 +104,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     verifySession();
   }, []);
 
-  const login = async (identifier: string, password: string) => {
+  const login = async (identifier: string, password: string, otp?: string) => {
     try {
       const res = await fetch(`${API_BASE_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier, password }),
+        body: JSON.stringify({ identifier, password, ...(otp ? { otp } : {}) }),
       });
 
       const json = await res.json();
       if (!res.ok || !json.success) {
         return {
           success: false,
+          mfaRequired: json.error?.code === 'MFA_REQUIRED' || json.error?.code === 'INVALID_MFA_OTP',
           error: json.error?.message || 'Invalid email or password',
         };
       }

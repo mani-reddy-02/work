@@ -602,6 +602,7 @@ Verified Digital Health Record • MediQuee Healthcare Network
                   ) : (
                     <iframe
                       src={`${fullUrl}#toolbar=1`}
+                      sandbox="allow-same-origin allow-popups"
                       className="w-full h-full rounded-2xl bg-white border border-slate-200 shadow-inner"
                       title="Document Preview"
                     />

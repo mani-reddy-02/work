@@ -50,7 +50,7 @@ const Settings: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = searchParams.get('tab') || 'profile';
 
-  const { adminUser, updateProfile, changePassword, refreshProfile, logout } = useAdminAuth();
+  const { adminUser, token, updateProfile, changePassword, refreshProfile, logout } = useAdminAuth();
   const { theme, toggleTheme } = useTheme();
 
   // Profile Form State
@@ -93,6 +93,14 @@ const Settings: React.FC = () => {
   const [platformSettings, setPlatformSettings] = useState<PlatformSettingsData>(profileService.getSettings());
   const [isSettingsSaving, setIsSettingsSaving] = useState(false);
   const [settingsFeedback, setSettingsFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  // Sync platform settings from backend PostgreSQL on mount
+  useEffect(() => {
+    if (!token) return;
+    profileService.fetchServerSettings(token).then((serverSettings) => {
+      setPlatformSettings(serverSettings);
+    });
+  }, [token]);
 
   // Sync profile data when adminUser loads or updates
   useEffect(() => {
@@ -244,16 +252,19 @@ const Settings: React.FC = () => {
   const passStrength = getPasswordStrength(passwordForm.newPassword);
 
   // --- Platform Settings Save ---
-  const handleSavePlatformSettings = (e: React.FormEvent) => {
+  const handleSavePlatformSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!token) return;
     setIsSettingsSaving(true);
-    const updated = profileService.saveSettings(platformSettings);
-    setPlatformSettings(updated);
-    setTimeout(() => {
-      setIsSettingsSaving(false);
-      setSettingsFeedback({ type: 'success', message: 'Platform configurations saved successfully!' });
-      setTimeout(() => setSettingsFeedback(null), 4000);
-    }, 400);
+    const res = await profileService.saveServerSettings(token, platformSettings);
+    setIsSettingsSaving(false);
+    if (res.success && res.data) {
+      setPlatformSettings(res.data);
+      setSettingsFeedback({ type: 'success', message: 'Platform configurations saved to server successfully!' });
+    } else {
+      setSettingsFeedback({ type: 'error', message: res.error || 'Failed to save platform configurations.' });
+    }
+    setTimeout(() => setSettingsFeedback(null), 4000);
   };
 
   const hasProfileChanged = JSON.stringify(profileForm) !== JSON.stringify(initialProfile);
@@ -1127,8 +1138,9 @@ const Settings: React.FC = () => {
                     type="checkbox"
                     checked={platformSettings.emailAlertOnHospitalRegistration}
                     onChange={(e) => {
-                      const updated = profileService.saveSettings({ emailAlertOnHospitalRegistration: e.target.checked });
-                      setPlatformSettings(updated);
+                      const patch = { emailAlertOnHospitalRegistration: e.target.checked };
+                      setPlatformSettings((prev) => ({ ...prev, ...patch }));
+                      if (token) void profileService.saveServerSettings(token, patch);
                     }}
                     className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer"
                   />
@@ -1143,8 +1155,9 @@ const Settings: React.FC = () => {
                     type="checkbox"
                     checked={platformSettings.emailAlertOnHighPriorityRequest}
                     onChange={(e) => {
-                      const updated = profileService.saveSettings({ emailAlertOnHighPriorityRequest: e.target.checked });
-                      setPlatformSettings(updated);
+                      const patch = { emailAlertOnHighPriorityRequest: e.target.checked };
+                      setPlatformSettings((prev) => ({ ...prev, ...patch }));
+                      if (token) void profileService.saveServerSettings(token, patch);
                     }}
                     className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer"
                   />
@@ -1159,8 +1172,9 @@ const Settings: React.FC = () => {
                     type="checkbox"
                     checked={platformSettings.dailyFinancialSummary}
                     onChange={(e) => {
-                      const updated = profileService.saveSettings({ dailyFinancialSummary: e.target.checked });
-                      setPlatformSettings(updated);
+                      const patch = { dailyFinancialSummary: e.target.checked };
+                      setPlatformSettings((prev) => ({ ...prev, ...patch }));
+                      if (token) void profileService.saveServerSettings(token, patch);
                     }}
                     className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer"
                   />

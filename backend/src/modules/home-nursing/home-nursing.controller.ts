@@ -1049,6 +1049,12 @@ export const getNurseDashboard = async (req: Request, res: Response, next: NextF
         error: { code: 'NOT_FOUND', message: 'Nurse not found' },
       });
     }
+    if (nurse.role !== Role.NURSE && nurse.role !== Role.SUPER_ADMIN) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'Nurse role required' },
+      });
+    }
 
     // Find all bookings assigned to this nurse
     const allAssigned = await prisma.homeNursingBooking.findMany({

@@ -7,6 +7,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { sendNotification } from '../notifications/notifications.service';
 import { storageService } from '../../services/storage.service';
+import { getServerPlatformSettings } from '../admin/admin-settings.controller';
 
 import { checkAndExpireDoctorOverrides } from '../doctors/doctor-override.service';
 
@@ -126,9 +127,19 @@ export const createStaff = async (req: Request, res: Response, next: NextFunctio
       where: { id: hospitalId },
       select: { verificationStatus: true }
     });
+    const platformSettings = await getServerPlatformSettings();
     const isHospitalApproved = hospital?.verificationStatus === 'APPROVED';
-    // If the hospital facility is already approved, doctors added by hospital admin are activated immediately.
-    const isDoctorActive = role === Role.DOCTOR ? isHospitalApproved : true;
+    const hasLicenseCredentials = Boolean(
+      licenseNumber && String(licenseNumber).trim() &&
+      licenseDocumentUrl && String(licenseDocumentUrl).trim()
+    );
+    const requireSuperAdminDoctorReview =
+      process.env.REQUIRE_SUPERADMIN_DOCTOR_APPROVAL === 'true' &&
+      platformSettings.requireDoctorVerification;
+    // Unlicensed doctors or installations requiring Super Admin review stay inactive until verified.
+    const isDoctorActive = role === Role.DOCTOR
+      ? (isHospitalApproved && hasLicenseCredentials && !requireSuperAdminDoctorReview)
+      : true;
 
     const user = await prisma.user.create({
       data: {

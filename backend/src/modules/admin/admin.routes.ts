@@ -31,6 +31,7 @@ import {
   deleteAdminLabTest
 } from './admin-lab-departments.controller';
 import { getLabs, getLabById, createLab } from './admin.lab.controller';
+import { getPlatformSettings, updatePlatformSettings } from './admin-settings.controller';
 
 const router = Router();
 
@@ -116,5 +117,9 @@ router.delete('/nursing-services/:id', deleteAdminNursingService);
 // Verifications
 router.get('/verifications/pending', getPendingVerifications);
 router.patch('/verifications/:type/:id', updateVerificationStatus);
+
+// Platform Settings (persisted server-side in PostgreSQL)
+router.get('/settings', getPlatformSettings);
+router.put('/settings', updatePlatformSettings);
 
 export default router;

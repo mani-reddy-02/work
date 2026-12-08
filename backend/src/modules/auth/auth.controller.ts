@@ -4,7 +4,7 @@ import { AuthService } from './auth.service';
 export const login = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const identifier = req.body.identifier || req.body.email || req.body.phone;
-    const { password, role } = req.body;
+    const { password, role, otp } = req.body;
 
     if (!identifier || !password) {
       return res.status(400).json({
@@ -13,13 +13,25 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
       });
     }
 
-    const result = await AuthService.login(identifier, password, role);
+    const result = await AuthService.login(identifier, password, role, otp);
 
     res.json({
       success: true,
       data: result,
     });
   } catch (error: any) {
+    if (error.message === 'MFA_REQUIRED') {
+      return res.status(401).json({
+        success: false,
+        error: { code: 'MFA_REQUIRED', message: 'A WhatsApp OTP verification code has been dispatched and is required to sign in.' },
+      });
+    }
+    if (error.message === 'INVALID_MFA_OTP') {
+      return res.status(401).json({
+        success: false,
+        error: { code: 'INVALID_MFA_OTP', message: 'Invalid or expired Super Admin verification code.' },
+      });
+    }
     if (
       error.message === 'Invalid credentials' ||
       error.message === 'Role mismatch' ||
@@ -119,6 +131,37 @@ export const verifyWhatsAppOtp = async (req: Request, res: Response, next: NextF
     res.status(400).json({
       success: false,
       error: { code: 'OTP_VERIFICATION_FAILED', message: error.message || 'Verification failed' },
+    });
+  }
+};
+
+export const whatsappOtpLogin = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { phone, code } = req.body;
+    const result = await AuthService.whatsappOtpLogin(phone, code);
+    res.json({
+      success: true,
+      data: result,
+    });
+  } catch (error: any) {
+    if (error.message === 'PORTAL_ROLE_MISMATCH') {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: 'ROLE_MISMATCH',
+          message: 'This account belongs to Hospital or Admin staff. Please sign in on the Hospital or Admin portal.',
+        },
+      });
+    }
+    if (error.message === 'Account is deactivated') {
+      return res.status(401).json({
+        success: false,
+        error: { code: 'UNAUTHORIZED', message: error.message },
+      });
+    }
+    return res.status(400).json({
+      success: false,
+      error: { code: 'OTP_LOGIN_FAILED', message: error.message || 'Invalid or expired WhatsApp OTP' },
     });
   }
 };

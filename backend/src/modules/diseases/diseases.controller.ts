@@ -1,29 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../config/prisma';
 import { Role, BusinessType } from '@prisma/client';
-import path from 'path';
-import fs from 'fs';
 import { calculateHaversineDistanceKm, formatDistanceText, parseGeoParams, getEffectiveCoordinates } from '../../utils/geo';
 import { enforceHospitalAccess } from '../../utils/tenantAuth';
-
-const UPLOADS_DIR = path.join(__dirname, '../../../../uploads/icons');
-if (!fs.existsSync(UPLOADS_DIR)) {
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-}
+import { processIconUpload } from '../../utils/iconUpload';
 
 function processIcon(iconData: string | undefined): string | undefined {
-  if (!iconData) return undefined;
-  if (iconData.startsWith('/icons/')) return iconData;
-  if (iconData.startsWith('data:image')) {
-    const matches = iconData.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
-    if (!matches || matches.length !== 3) return undefined;
-    const fileBuffer = Buffer.from(matches[2], 'base64');
-    const safeFileName = `${Date.now()}-icon.png`;
-    const filePath = path.join(UPLOADS_DIR, safeFileName);
-    fs.writeFileSync(filePath, fileBuffer);
-    return `/uploads/icons/${safeFileName}`;
-  }
-  return iconData;
+  return processIconUpload(iconData, { prefix: 'disease' });
 }
 
 export const getDiseases = async (req: Request, res: Response, next: NextFunction) => {

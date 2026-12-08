@@ -209,39 +209,56 @@ export const notificationApi = {
     const token = getHospitalToken();
     if (!token) return () => {};
 
-    const eventSource = new EventSource(`${API_URL}/api/v1/notifications/stream?token=${encodeURIComponent(token)}`);
+    let eventSource: EventSource | null = null;
+    let closed = false;
 
-    eventSource.onmessage = (event) => {
+    const connectWithTicket = async () => {
       try {
-        const data = JSON.parse(event.data);
-        if (data.type === 'HANDSHAKE') {
-          if (onHandshake) onHandshake(data);
-          return;
-        }
-
-        // Play chime sound on every incoming notification!
-        playNotificationChime();
-
-        // Trigger desktop / push alert if enabled
-        showDesktopNotification(data.title, data.message, {
-          id: data.id,
-          type: data.type,
-          url: data.type === 'appointment' ? '#/appointments' : '#/notifications'
+        const res = await fetch(`${API_URL}/api/v1/notifications/stream-ticket`, {
+          method: 'POST',
+          headers: getAuthHeaders(),
         });
+        const json = await res.json().catch(() => null);
+        const ticket = json?.data?.ticket;
+        if (closed || !res.ok || !ticket) return;
 
-        onMessage(data);
+        eventSource = new EventSource(`${API_URL}/api/v1/notifications/stream?ticket=${encodeURIComponent(ticket)}`);
+
+        eventSource.onmessage = (event) => {
+          try {
+            const data = JSON.parse(event.data);
+            if (data.type === 'HANDSHAKE') {
+              if (onHandshake) onHandshake(data);
+              return;
+            }
+
+            playNotificationChime();
+            showDesktopNotification(data.title, data.message, {
+              id: data.id,
+              type: data.type,
+              url: data.type === 'appointment' ? '#/appointments' : '#/notifications'
+            });
+
+            onMessage(data);
+          } catch (err) {
+            console.warn('Error parsing incoming notification event:', err);
+          }
+        };
+
+        eventSource.onerror = (err) => {
+          console.warn('Notification stream connection error, will automatically reconnect:', err);
+        };
       } catch (err) {
-        console.warn('Error parsing incoming notification event:', err);
+        console.warn('Failed to obtain notification stream ticket:', err);
       }
     };
 
-    eventSource.onerror = (err) => {
-      console.warn('Notification stream connection error, will automatically reconnect:', err);
-    };
+    void connectWithTicket();
 
     // Return disconnect function
     return () => {
-      eventSource.close();
+      closed = true;
+      eventSource?.close();
     };
   }
 };

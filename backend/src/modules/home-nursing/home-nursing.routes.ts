@@ -54,16 +54,16 @@ router.get('/services/:id/providers', getNursingServiceProviders);
 router.get('/services/:id/availability', getNursingAvailability);
 router.get('/hospitals/:id/nurses', getHospitalNurses);
 
-// Nurse Dashboard & Visits endpoints (Authenticated)
-router.get('/nurse/dashboard', authenticate, getNurseDashboard);
-router.get('/nurse/visits', authenticate, getNurseVisits);
-router.patch('/nurse/visits/:id/status', authenticate, updateNurseVisitStatus);
+// Nurse Dashboard & Visits endpoints (Authenticated Nurse / Super Admin)
+router.get('/nurse/dashboard', authenticate, requireRole([Role.NURSE, Role.SUPER_ADMIN]), getNurseDashboard);
+router.get('/nurse/visits', authenticate, requireRole([Role.NURSE, Role.SUPER_ADMIN]), getNurseVisits);
+router.patch('/nurse/visits/:id/status', authenticate, requireRole([Role.NURSE, Role.HOSPITAL_ADMIN, Role.RECEPTIONIST, Role.SUPER_ADMIN]), updateNurseVisitStatus);
 
-// Hospital Management endpoints (Authenticated Hospital Admin & Receptionist)
-router.get('/hospital/bookings', authenticate, getHospitalNursingBookings);
-router.patch('/hospital/bookings/:id/assign', authenticate, assignNurseToBooking);
-router.patch('/hospital/bookings/:id/status', authenticate, updateNurseVisitStatus);
-router.get('/hospital/nurses', authenticate, getHospitalNursesList);
+// Hospital Management endpoints (Authenticated Hospital Admin, Receptionist & Super Admin)
+router.get('/hospital/bookings', authenticate, requireRole([Role.HOSPITAL_ADMIN, Role.RECEPTIONIST, Role.SUPER_ADMIN]), getHospitalNursingBookings);
+router.patch('/hospital/bookings/:id/assign', authenticate, requireRole([Role.HOSPITAL_ADMIN, Role.RECEPTIONIST, Role.SUPER_ADMIN]), assignNurseToBooking);
+router.patch('/hospital/bookings/:id/status', authenticate, requireRole([Role.HOSPITAL_ADMIN, Role.RECEPTIONIST, Role.NURSE, Role.SUPER_ADMIN]), updateNurseVisitStatus);
+router.get('/hospital/nurses', authenticate, requireRole([Role.HOSPITAL_ADMIN, Role.RECEPTIONIST, Role.SUPER_ADMIN]), getHospitalNursesList);
 
 // Protected patient booking endpoints
 router.post('/bookings', authenticate, createNursingBooking);

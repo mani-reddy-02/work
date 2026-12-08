@@ -136,6 +136,7 @@ export const getHospitalDashboardOverview = async (req: Request, res: Response, 
           appointmentDate: { gte: startOfYear, lte: endOfYear },
           status: { not: 'CANCELLED' }
         },
+        take: 2000,
         select: {
           id: true,
           fee: true,
@@ -151,6 +152,7 @@ export const getHospitalDashboardOverview = async (req: Request, res: Response, 
           createdAt: { gte: startOfYear, lte: endOfYear },
           status: { not: 'CANCELLED' }
         },
+        take: 2000,
         select: {
           id: true,
           totalAmount: true,
@@ -164,6 +166,7 @@ export const getHospitalDashboardOverview = async (req: Request, res: Response, 
           serviceDate: { gte: startOfYear, lte: endOfYear },
           status: { not: 'CANCELLED' }
         },
+        take: 2000,
         select: {
           id: true,
           totalAmount: true,

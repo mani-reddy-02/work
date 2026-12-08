@@ -81,7 +81,7 @@ export default function PaymentStatus() {
   const effectiveBookingId = txData?.bookingId || queryBookingId || cached.bookingId || '';
   const effectivePaymentId = txData?.paymentId || queryPaymentId || txnid;
   const effectiveAmount = txData?.amount ?? cached.amountInINR;
-  const isSuccess = txData ? txData.status === 'PAID' : queryStatus === 'success';
+  const isSuccess = txData?.status === 'PAID';
   const failureMessage =
     txData?.failureReason ||
     queryReason ||

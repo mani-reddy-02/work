@@ -5,6 +5,7 @@ import {
   register, 
   sendWhatsAppOtp, 
   verifyWhatsAppOtp,
+  whatsappOtpLogin,
   forgotPasswordSendOtp,
   forgotPasswordVerifyOtp,
   forgotPasswordReset
@@ -45,6 +46,7 @@ router.post('/login', authRateLimiter, validateRequest(loginSchema), login);
 router.post('/register', authRateLimiter, validateRequest(registerSchema), register);
 router.post('/whatsapp/send-otp', authRateLimiter, validateRequest(sendOtpSchema), sendWhatsAppOtp);
 router.post('/whatsapp/verify-otp', authRateLimiter, validateRequest(verifyOtpSchema), verifyWhatsAppOtp);
+router.post('/whatsapp/otp-login', authRateLimiter, validateRequest(verifyOtpSchema), whatsappOtpLogin);
 
 // Forgot Password via WhatsApp OTP routes
 router.post('/forgot-password/send-otp', authRateLimiter, validateRequest(forgotPasswordSendOtpSchema), forgotPasswordSendOtp);

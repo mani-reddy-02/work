@@ -51,6 +51,8 @@ public class MediQueeWebViewActivity extends ComponentActivity {
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
 
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
@@ -64,7 +66,7 @@ public class MediQueeWebViewActivity extends ComponentActivity {
                     return false;
                 }
                 String scheme = uri.getScheme();
-                if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+                if ("https".equalsIgnoreCase(scheme)) {
                     if (isAllowedHost(uri.getHost())) {
                         return false;
                     }

@@ -325,6 +325,7 @@ export function ReportView() {
                   {isPdf ? (
                     <iframe
                       src={`${reportFileUrl}#toolbar=1`}
+                      sandbox="allow-same-origin allow-popups"
                       className="w-full h-full border-none"
                       title="Diagnostic Report Document Preview"
                     />

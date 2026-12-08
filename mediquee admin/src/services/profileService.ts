@@ -107,25 +107,44 @@ export const profileService = {
   },
 
   getSettings(): PlatformSettingsData {
+    return DEFAULT_SETTINGS;
+  },
+
+  async fetchServerSettings(token: string): Promise<PlatformSettingsData> {
     try {
-      const saved = localStorage.getItem('mediquee_platform_settings');
-      if (saved) {
-        return { ...DEFAULT_SETTINGS, ...JSON.parse(saved) };
+      const res = await fetch(`${API_BASE_URL}/admin/settings`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && json.data) {
+        return { ...DEFAULT_SETTINGS, ...json.data };
       }
-    } catch (e) {
-      // fallback
+    } catch {
+      // fallback to defaults
     }
     return DEFAULT_SETTINGS;
   },
 
-  saveSettings(settings: Partial<PlatformSettingsData>): PlatformSettingsData {
-    const current = profileService.getSettings();
-    const updated = { ...current, ...settings };
+  async saveServerSettings(
+    token: string,
+    settings: Partial<PlatformSettingsData>
+  ): Promise<{ success: boolean; data?: PlatformSettingsData; error?: string }> {
     try {
-      localStorage.setItem('mediquee_platform_settings', JSON.stringify(updated));
-    } catch (e) {
-      console.error('Failed to save settings to localStorage:', e);
+      const res = await fetch(`${API_BASE_URL}/admin/settings`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(settings),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        return { success: false, error: json?.error?.message || 'Failed to save settings' };
+      }
+      return { success: true, data: { ...DEFAULT_SETTINGS, ...json.data } };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Network error saving settings' };
     }
-    return updated;
   }
 };

@@ -227,11 +227,20 @@ export async function getConfigStatusHandler(_req: Request, res: Response) {
  * Content-Type: application/json and { destination: { numbers: ["+91..."] }, ... }.
  * Pass ?format=text only for manual plain-text debugging.
  */
+function redactExotelParams(params: Record<string, any>): Record<string, any> {
+  const sensitiveKeys = new Set(['token', 'sig', 'secret', 'otp', 'code', 'from', 'to', 'callfrom', 'dialwhomnumber', 'phonenumber', 'destinationphone']);
+  const sanitized: Record<string, any> = {};
+  for (const [k, v] of Object.entries(params || {})) {
+    sanitized[k] = sensitiveKeys.has(k.toLowerCase()) ? '[REDACTED]' : v;
+  }
+  return sanitized;
+}
+
 export async function ccmConnectHandler(req: Request, res: Response) {
   try {
     const token = extractWebhookToken(req);
     const mergedParams = { ...(req.query || {}), ...(req.body || {}) };
-    console.log('[Exotel Connect Request] Query/Body:', JSON.stringify(mergedParams));
+    console.log('[Exotel Connect Request] Query/Body:', JSON.stringify(redactExotelParams(mergedParams)));
 
     const outcome = await callService.handleCcmConnect(mergedParams, token);
 
@@ -244,7 +253,7 @@ export async function ccmConnectHandler(req: Request, res: Response) {
     }
 
     if (outcome.httpStatus === 200) {
-      console.log(`[Exotel Connect Success] Returning JSON destination: ${outcome.destinationPhone}`);
+      console.log('[Exotel Connect Success] Returning JSON destination (phone masked)');
     } else {
       console.warn(`[Exotel Connect Failed] Status: ${outcome.httpStatus}, Error: ${(outcome.payload as any)?.error}`);
     }
@@ -264,7 +273,7 @@ export async function ccmFallbackHandler(req: Request, res: Response) {
   try {
     const token = extractWebhookToken(req);
     const mergedParams = { ...(req.query || {}), ...(req.body || {}) };
-    console.log('[Exotel Fallback Request] Query/Body:', JSON.stringify(mergedParams));
+    console.log('[Exotel Fallback Request] Query/Body:', JSON.stringify(redactExotelParams(mergedParams)));
 
     const outcome = await callService.handleCcmFallback(mergedParams, token);
 
@@ -277,7 +286,7 @@ export async function ccmFallbackHandler(req: Request, res: Response) {
     }
 
     if (outcome.httpStatus === 200) {
-      console.log(`[Exotel Fallback Success] Returning JSON destination: ${outcome.destinationPhone}`);
+      console.log('[Exotel Fallback Success] Returning JSON destination (phone masked)');
     } else {
       console.warn(`[Exotel Fallback Failed] Status: ${outcome.httpStatus}, Error: ${(outcome.payload as any)?.error}`);
     }
