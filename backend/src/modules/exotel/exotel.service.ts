@@ -98,21 +98,21 @@ export class ExotelCallService {
         select: { id: true, contactPhone: true, emergencyContact: true },
       });
 
-      // If a dedicated nurse is assigned, retrieve the nurse's contact phone
+      // If a dedicated nurse is assigned with a valid dialable phone, retrieve the nurse's contact phone
       let nursePhone = '';
       if (nursing.nurseId) {
         const nurse = await prisma.user.findUnique({
           where: { id: nursing.nurseId },
           select: { phone: true },
         });
-        nursePhone = nurse?.phone || '';
+        nursePhone = this.isDialablePhone(nurse?.phone) ? (nurse?.phone || '') : '';
       }
 
       bookingRecord = nursing;
       hospitalId = nursing.hospitalId;
       patientId = nursing.userId;
       patientPhone = nursing.patientPhone || '';
-      // Prefer direct nurse phone if assigned, otherwise hospital desk
+      // Prefer valid direct nurse phone if assigned, otherwise hospital desk
       hospitalPhone = nursePhone || hospital?.contactPhone || hospital?.emergencyContact || '';
 
       const isSuperAdmin = userRole === 'SUPER_ADMIN';
@@ -235,7 +235,9 @@ export class ExotelCallService {
         where: { id: params.userId },
         select: { phone: true },
       });
-      fromNumber = staffUser?.phone || parties.hospitalPhone;
+      fromNumber = this.isDialablePhone(staffUser?.phone)
+        ? (staffUser!.phone as string)
+        : parties.hospitalPhone;
       toNumber = parties.patientPhone;
     }
 
@@ -403,7 +405,9 @@ export class ExotelCallService {
         where: { id: params.userId },
         select: { phone: true },
       });
-      fromNumber = staffUser?.phone || parties.hospitalPhone;
+      fromNumber = this.isDialablePhone(staffUser?.phone)
+        ? (staffUser!.phone as string)
+        : parties.hospitalPhone;
       toNumber = parties.patientPhone;
     }
 
@@ -444,6 +448,86 @@ export class ExotelCallService {
       maskedTarget: maskPhoneNumber(toNumber),
       expiresInSeconds: 900,
     };
+  }
+
+  private isDialablePhone(raw?: string | null): boolean {
+    const cleaned = (raw || '').replace(/[\s-]/g, '').trim();
+    const digits = cleaned.replace(/\D/g, '');
+    if (digits.length === 10) return /^[6-9]\d{9}$/.test(digits);
+    if (digits.length === 11 && digits.startsWith('0')) return /^[1-9]\d{9}$/.test(digits.slice(1));
+    if (digits.length === 12 && digits.startsWith('91')) return /^[6-9]\d{9}$/.test(digits.slice(2));
+    return cleaned.startsWith('+') && digits.length >= 11 && digits.length <= 15;
+  }
+
+  /**
+   * Decrypts callLog.toPhone safely; if key mismatch produces "[ENCRYPTED_PHONE_UNAVAILABLE]",
+   * re-resolves the authoritative destination phone from database booking records.
+   */
+  private async resolveDestinationFromCallLog(callLog: any): Promise<string> {
+    let decrypted = '';
+    try {
+      decrypted = decryptPhoneNumber(callLog.toPhone);
+    } catch {
+      decrypted = '';
+    }
+
+    if (decrypted && decrypted !== '[ENCRYPTED_PHONE_UNAVAILABLE]' && decrypted.trim()) {
+      return decrypted.trim();
+    }
+
+    if (!callLog?.bookingId) {
+      return '';
+    }
+
+    const bType = String(callLog.bookingType || 'OP').toUpperCase();
+    const isToHospital = callLog.direction === 'PATIENT_TO_HOSPITAL';
+
+    if (bType === 'NURSING') {
+      const nursing = await prisma.homeNursingBooking.findUnique({
+        where: { id: callLog.bookingId },
+        include: {
+          hospital: { select: { contactPhone: true, emergencyContact: true } },
+          nurse: { select: { phone: true } },
+        },
+      });
+      if (!nursing) return '';
+      if (!isToHospital) return nursing.patientPhone || '';
+      return (
+        (this.isDialablePhone(nursing.nurse?.phone) ? nursing.nurse?.phone : '') ||
+        nursing.hospital?.contactPhone ||
+        nursing.hospital?.emergencyContact ||
+        ''
+      );
+    }
+
+    if (bType === 'LAB_WALK_IN' || bType === 'HOME_SAMPLE' || bType === 'LAB') {
+      const lab = await prisma.labBooking.findUnique({
+        where: { id: callLog.bookingId },
+        include: {
+          hospital: { select: { contactPhone: true, emergencyContact: true } },
+          patient: { select: { phone: true } },
+        },
+      });
+      if (!lab) return '';
+      if (!isToHospital) return lab.patient?.phone || '';
+      return (
+        (this.isDialablePhone(lab.phlebotomistPhone) ? lab.phlebotomistPhone : '') ||
+        lab.hospital?.contactPhone ||
+        lab.hospital?.emergencyContact ||
+        ''
+      );
+    }
+
+    const op = await prisma.oPBooking.findUnique({
+      where: { id: callLog.bookingId },
+      include: {
+        hospital: { select: { contactPhone: true, emergencyContact: true } },
+        patient: { select: { phone: true } },
+      },
+    });
+    if (!op) return '';
+    if (!isToHospital) return op.patientPhone || op.patient?.phone || '';
+    return op.hospital?.contactPhone || op.hospital?.emergencyContact || '';
   }
 
   private isValidWebhookToken(tokenParam?: string): boolean {
@@ -600,10 +684,9 @@ export class ExotelCallService {
         return { httpStatus: 410, payload: { error: 'Call intent has expired' } };
       }
 
-      try {
-        destinationPhone = decryptPhoneNumber(callLog.toPhone);
-      } catch (err: any) {
-        console.error('[Exotel CCM] Failed to decrypt toPhone:', err.message);
+      destinationPhone = await this.resolveDestinationFromCallLog(callLog);
+      if (!destinationPhone) {
+        console.error('[Exotel CCM] Failed to resolve destination phone from CallLog:', callLog.id);
         return { httpStatus: 500, payload: { error: 'Failed to resolve destination phone number' } };
       }
 
@@ -681,24 +764,55 @@ export class ExotelCallService {
         });
 
         if (staffUser && staffUser.hospitalId) {
-          const recentOp = await prisma.oPBooking.findFirst({
-            where: {
-              hospitalId: staffUser.hospitalId,
-              status: { not: 'CANCELLED' },
-            },
-            orderBy: { createdAt: 'desc' },
-          });
+          let matchedBooking: { id: string; bookingType: 'NURSING' | 'OP'; patientName?: string | null; patientPhone?: string | null } | null = null;
 
-          if (recentOp && recentOp.patientPhone) {
-            destinationPhone = recentOp.patientPhone;
-            console.log(`[Exotel CCM] Inbound staff matched to patient: ${recentOp.patientName}`);
+          if (staffUser.role === 'NURSE') {
+            const recentNursing = await prisma.homeNursingBooking.findFirst({
+              where: {
+                hospitalId: staffUser.hospitalId,
+                nurseId: staffUser.id,
+                status: { not: 'CANCELLED' },
+              },
+              orderBy: { createdAt: 'desc' },
+            });
+            if (recentNursing?.patientPhone) {
+              matchedBooking = {
+                id: recentNursing.id,
+                bookingType: 'NURSING',
+                patientName: recentNursing.patientName,
+                patientPhone: recentNursing.patientPhone,
+              };
+            }
+          }
+
+          if (!matchedBooking) {
+            const recentOp = await prisma.oPBooking.findFirst({
+              where: {
+                hospitalId: staffUser.hospitalId,
+                status: { not: 'CANCELLED' },
+              },
+              orderBy: { createdAt: 'desc' },
+            });
+            if (recentOp?.patientPhone) {
+              matchedBooking = {
+                id: recentOp.id,
+                bookingType: 'OP',
+                patientName: recentOp.patientName,
+                patientPhone: recentOp.patientPhone,
+              };
+            }
+          }
+
+          if (matchedBooking?.patientPhone) {
+            destinationPhone = matchedBooking.patientPhone;
+            console.log(`[Exotel CCM] Inbound staff matched to patient: ${matchedBooking.patientName}`);
 
             if (ExotelCallService.callLogModel) {
               await ExotelCallService.callLogModel.create({
                 data: {
                   callSid: callSid || undefined,
-                  bookingId: recentOp.id,
-                  bookingType: 'OP',
+                  bookingId: matchedBooking.id,
+                  bookingType: matchedBooking.bookingType,
                   initiatedById: staffUser.id,
                   callerRole: staffUser.role as Role,
                   fromPhone: encryptPhoneNumber(callerRaw || callerDigits),
@@ -709,7 +823,7 @@ export class ExotelCallService {
                   metadata: {
                     mode: 'DIRECT_INBOUND_STAFF',
                     staffName: staffUser.name,
-                    patientName: recentOp.patientName,
+                    patientName: matchedBooking.patientName,
                   },
                 },
               });
@@ -852,11 +966,7 @@ export class ExotelCallService {
         })
         .catch(() => {});
 
-      try {
-        destinationPhone = decryptPhoneNumber(callLog.toPhone);
-      } catch {
-        destinationPhone = '';
-      }
+      destinationPhone = await this.resolveDestinationFromCallLog(callLog);
     }
 
     if (!destinationPhone.trim()) {

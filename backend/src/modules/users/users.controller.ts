@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../config/prisma';
 import bcrypt from 'bcryptjs';
 import { Role } from '@prisma/client';
+import { buildPhoneVariants, isSamePhoneNumber } from '../../utils/phone';
 
 export const getMe = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -178,8 +179,10 @@ export const updateMe = async (req: Request, res: Response, next: NextFunction) 
     }
 
     const canEditClinicalFields = ['DOCTOR', 'NURSE', 'HOSPITAL_ADMIN', 'SUPER_ADMIN'].includes(currentUser.role);
+    const trimmedPhone = typeof phone === 'string' ? phone.trim() : undefined;
+    const isPhoneChanging = Boolean(trimmedPhone && !isSamePhoneNumber(trimmedPhone, currentUser.phone));
 
-    if (phone && phone !== currentUser.phone) {
+    if (isPhoneChanging && trimmedPhone) {
       const { otp } = req.body;
       if (!otp || typeof otp !== 'string' || otp.trim().length < 4) {
         return res.status(400).json({
@@ -192,7 +195,7 @@ export const updateMe = async (req: Request, res: Response, next: NextFunction) 
       }
 
       const { WhatsAppOtpService } = await import('../whatsapp/whatsapp-otp.service');
-      const verifyResult = await WhatsAppOtpService.verifyOtp(phone, otp.trim());
+      const verifyResult = await WhatsAppOtpService.verifyOtp(trimmedPhone, otp.trim(), { allowAlreadyVerified: true });
       if (!verifyResult.valid) {
         return res.status(400).json({
           success: false,
@@ -205,13 +208,14 @@ export const updateMe = async (req: Request, res: Response, next: NextFunction) 
     }
 
     // Check for duplicate email or phone if being updated
-    if (email || phone) {
+    if (email || trimmedPhone) {
+      const phoneVariants = trimmedPhone ? buildPhoneVariants(trimmedPhone) : [];
       const conflict = await prisma.user.findFirst({
         where: {
           id: { not: userId },
           OR: [
             ...(email ? [{ email }] : []),
-            ...(phone ? [{ phone }] : []),
+            ...phoneVariants.map((variant) => ({ phone: variant })),
           ],
         },
       });
@@ -235,7 +239,7 @@ export const updateMe = async (req: Request, res: Response, next: NextFunction) 
       data: {
         ...(name !== undefined && { name }),
         ...(email !== undefined && { email }),
-        ...(phone !== undefined && { phone }),
+        ...(phone !== undefined && { phone: trimmedPhone || null }),
         ...(dob !== undefined && { dob }),
         ...(gender !== undefined && { gender }),
         ...(avatar !== undefined && { avatar }),
@@ -304,6 +308,10 @@ export const updateMe = async (req: Request, res: Response, next: NextFunction) 
     });
 
     const isDoctor = updatedUser.role === Role.DOCTOR;
+    if (isPhoneChanging && trimmedPhone) {
+      const { WhatsAppOtpService } = await import('../whatsapp/whatsapp-otp.service');
+      await WhatsAppOtpService.consumeOtp(trimmedPhone);
+    }
     const resolvedSpecialization = updatedUser.specialization || updatedUser.department?.name || null;
     const resolvedDesignation = updatedUser.designation || (isDoctor && updatedUser.department?.name ? `Consultant - ${updatedUser.department.name}` : updatedUser.designation);
 

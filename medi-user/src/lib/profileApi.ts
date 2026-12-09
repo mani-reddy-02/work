@@ -45,7 +45,7 @@ export const profileApi = {
   },
 
   async updateProfile(
-    data: Partial<UserProfileData>
+    data: Partial<UserProfileData> & { otp?: string }
   ): Promise<{ success: boolean; data?: UserProfileData; error?: string }> {
     const token = localStorage.getItem('mediquee_token');
     if (!token) {

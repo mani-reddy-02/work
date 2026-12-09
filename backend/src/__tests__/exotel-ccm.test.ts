@@ -366,6 +366,45 @@ async function runExotelCcmTests() {
     global.fetch = originalFetch;
   }
 
+  // TEST 13: Cross-Environment Key Mismatch Decryption Fallback (Home Nursing)
+  console.log('\n[TEST 13] Cross-Env Decryption Failure Fallback from Booking Record');
+  const origNursingFindUnique = prisma.homeNursingBooking.findUnique;
+  (prisma.homeNursingBooking as any).findUnique = async ({ where }: any) => {
+    if (where.id === 'nursing-fallback-uuid-1') {
+      return {
+        id: 'nursing-fallback-uuid-1',
+        patientPhone: '8309188159',
+        hospital: { contactPhone: '8309188159', emergencyContact: null },
+        nurse: { phone: '398453587578' },
+      };
+    }
+    return null;
+  };
+  try {
+    const mismatchSid = `test_mismatch_sid_${Date.now()}`;
+    await (prisma as any).callLog.create({
+      data: {
+        callSid: mismatchSid,
+        bookingId: 'nursing-fallback-uuid-1',
+        bookingType: 'NURSING',
+        initiatedById: 'nurse-1',
+        callerRole: 'NURSE',
+        fromPhone: 'enc:v1:000000000000000000000000:00000000000000000000000000000000:deadbeef',
+        toPhone: 'enc:v1:111111111111111111111111:11111111111111111111111111111111:deadbeef',
+        virtualNumber: '08047290980',
+        direction: 'HOSPITAL_TO_PATIENT',
+        status: 'INITIATED',
+        metadata: {},
+      },
+    });
+    const fallbackResolved = await service.handleCcmConnect({ CallSid: mismatchSid }, validToken);
+    assert.strictEqual(fallbackResolved.httpStatus, 200, 'Must recover via booking record when toPhone decryption fails');
+    assert.strictEqual((fallbackResolved.payload as any).destination.numbers[0], '+918309188159');
+    console.log('  -> Recovered verified E.164 destination (+918309188159) despite ciphertext key mismatch.');
+  } finally {
+    (prisma.homeNursingBooking as any).findUnique = origNursingFindUnique;
+  }
+
   console.log('\n================================================================');
   console.log('[SUCCESS] All Exotel CCM Programmable Connect Tests Passed 100%!');
   console.log('================================================================\n');

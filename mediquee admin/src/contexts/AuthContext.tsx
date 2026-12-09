@@ -25,7 +25,7 @@ interface AuthContextType {
   logout: () => void;
   setAdminUser: React.Dispatch<React.SetStateAction<AdminUser | null>>;
   refreshProfile: () => Promise<void>;
-  updateProfile: (data: Partial<AdminUser>) => Promise<{ success: boolean; error?: string; message?: string; data?: AdminUser }>;
+  updateProfile: (data: Partial<AdminUser> & { otp?: string }) => Promise<{ success: boolean; error?: string; message?: string; data?: AdminUser }>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<{ success: boolean; error?: string; message?: string }>;
 }
 
@@ -143,7 +143,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const updateProfile = async (data: Partial<AdminUser>) => {
+  const updateProfile = async (data: Partial<AdminUser> & { otp?: string }) => {
     const activeToken = token || localStorage.getItem('mediquee_admin_token');
     if (!activeToken) {
       return { success: false, error: 'Authentication token missing. Please log in again.' };

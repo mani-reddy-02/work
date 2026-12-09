@@ -2,11 +2,13 @@ import { useState, useEffect, useCallback } from "react"
 import { 
   ArrowLeft, User, Camera, Save, Briefcase, Stethoscope, 
   FileCheck, IndianRupee, Clock, RefreshCw, AlertCircle, 
-  MapPin, Phone, Mail, Calendar, FileText, Building2, CheckCircle2
+  MapPin, Phone, Mail, Calendar, FileText, Building2, CheckCircle2,
+  MessageSquare, ShieldCheck, Loader2, Check
 } from "lucide-react"
 import { useNavigate } from "react-router-dom"
 import { useAuth } from "@/context/AuthContext"
 import { userApi, type UserProfile } from "@/services/userApi"
+import { authApi } from "@/services/authApi"
 import { useToast } from "@/context/ToastContext"
 import { Skeleton } from "@/components/ui/Skeleton"
 import { cn } from "@/lib/utils"
@@ -35,6 +37,18 @@ interface ParsedAddress {
   state: string;
   pincode: string;
   id?: string;
+}
+
+function isSamePhoneNumber(a?: string | null, b?: string | null): boolean {
+  const ta = (a || '').trim();
+  const tb = (b || '').trim();
+  if (!ta || !tb) return ta === tb;
+  if (ta === tb) return true;
+  const da = ta.replace(/\D/g, '');
+  const db = tb.replace(/\D/g, '');
+  if (!da || !db) return false;
+  if (da === db) return true;
+  return da.length >= 10 && db.length >= 10 && da.slice(-10) === db.slice(-10);
 }
 
 function parseRawAddress(raw: any): ParsedAddress {
@@ -128,6 +142,88 @@ function parseRawAddress(raw: any): ParsedAddress {
   const [qualification, setQualification] = useState<string>('');
   const [experience, setExperience] = useState<string>('');
   const [consultationFee, setConsultationFee] = useState<string>('');
+
+  // WhatsApp OTP verification state for mobile number change
+  const [phoneOtp, setPhoneOtp] = useState<string>('');
+  const [otpSent, setOtpSent] = useState<boolean>(false);
+  const [otpVerified, setOtpVerified] = useState<boolean>(false);
+  const [isSendingOtp, setIsSendingOtp] = useState<boolean>(false);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState<boolean>(false);
+  const [otpCountdown, setOtpCountdown] = useState<number>(0);
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [otpMessage, setOtpMessage] = useState<string | null>(null);
+
+  const isPhoneChanged = Boolean(phone.trim() && !isSamePhoneNumber(phone, profile?.phone));
+
+  useEffect(() => {
+    if (otpCountdown <= 0) return;
+    const timer = setInterval(() => {
+      setOtpCountdown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [otpCountdown]);
+
+  const resetOtpState = useCallback(() => {
+    setPhoneOtp('');
+    setOtpSent(false);
+    setOtpVerified(false);
+    setOtpCountdown(0);
+    setOtpError(null);
+    setOtpMessage(null);
+  }, []);
+
+  const handleSendPhoneOtp = async () => {
+    setOtpError(null);
+    setOtpMessage(null);
+    const digits = phone.replace(/\D/g, '');
+    if (digits.length < 10) {
+      setOtpError('Enter a valid mobile number of at least 10 digits before requesting an OTP.');
+      return;
+    }
+
+    setIsSendingOtp(true);
+    const res = await authApi.sendWhatsAppOtp(phone);
+    setIsSendingOtp(false);
+
+    if (!res.success) {
+      const msg = res.error || 'Failed to send WhatsApp OTP. Please try again.';
+      setOtpError(msg);
+      toast(msg, 'error');
+      return;
+    }
+
+    setOtpSent(true);
+    setOtpVerified(false);
+    setOtpCountdown(60);
+    const msg = res.message || 'OTP sent to your new WhatsApp number.';
+    setOtpMessage(msg);
+    toast(msg, 'success');
+  };
+
+  const handleVerifyPhoneOtp = async () => {
+    setOtpError(null);
+    const code = phoneOtp.trim();
+    if (code.length < 4) {
+      setOtpError('Please enter the 6-digit OTP sent to your WhatsApp.');
+      return;
+    }
+
+    setIsVerifyingOtp(true);
+    const res = await authApi.verifyWhatsAppOtp(phone, code);
+    setIsVerifyingOtp(false);
+
+    if (!res.success) {
+      const msg = res.error || 'Invalid or expired OTP code.';
+      setOtpError(msg);
+      setOtpVerified(false);
+      toast(msg, 'error');
+      return;
+    }
+
+    setOtpVerified(true);
+    setOtpMessage('Mobile number verified. Click Save Changes to apply.');
+    toast('WhatsApp OTP verified', 'success');
+  };
 
   const fetchUserProfile = useCallback(async () => {
     setIsLoading(true);
@@ -272,6 +368,13 @@ function parseRawAddress(raw: any): ParsedAddress {
       return;
     }
 
+    if (isPhoneChanged && phoneOtp.trim().length < 4) {
+      const msg = "Please request and enter the WhatsApp OTP for your new mobile number.";
+      setOtpError(msg);
+      toast(msg, "error");
+      return;
+    }
+
     setIsSaving(true);
     try {
       // Serialize structured address into the JSON format expected by backend ecosystem
@@ -293,6 +396,7 @@ function parseRawAddress(raw: any): ParsedAddress {
       const payload = {
         name: name.trim(),
         phone: phone.trim() || undefined,
+        ...(isPhoneChanged ? { otp: phoneOtp.trim() } : {}),
         gender: gender || null,
         dob: dob || null,
         address: serializedAddress,
@@ -341,6 +445,7 @@ function parseRawAddress(raw: any): ParsedAddress {
         updateUser(updated);
       }
 
+      resetOtpState();
       toast("Profile updated successfully", "success");
     } catch (err: any) {
       console.error("Failed to update profile:", err);
@@ -481,10 +586,87 @@ function parseRawAddress(raw: any): ParsedAddress {
                   <input 
                     type="tel" 
                     value={phone} 
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      resetOtpState();
+                    }}
                     placeholder="e.g. +91 98765 43210" 
                     className="bg-background border border-border rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#1B5DF1] focus:ring-2 focus:ring-[#1B5DF1]/20 transition-all font-medium" 
                   />
+
+                  {isPhoneChanged && (
+                    <div className="mt-1.5 rounded-xl border border-blue-200 dark:border-blue-800/60 bg-blue-50/70 dark:bg-blue-950/30 p-3 flex flex-col gap-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-blue-800 dark:text-blue-200 flex items-center gap-1.5">
+                          {otpVerified ? (
+                            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                          ) : (
+                            <MessageSquare className="w-3.5 h-3.5 text-blue-600" />
+                          )}
+                          WhatsApp OTP Verification Required
+                        </span>
+                        {otpVerified && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200">
+                            <Check className="w-3 h-3" /> Verified
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={phoneOtp}
+                          onChange={(e) => {
+                            setPhoneOtp(e.target.value.replace(/\D/g, '').slice(0, 6));
+                            setOtpError(null);
+                            if (otpVerified) setOtpVerified(false);
+                          }}
+                          placeholder="Enter 6-digit OTP"
+                          disabled={otpVerified}
+                          className="flex-1 bg-background border border-border rounded-lg px-3 py-2 text-xs font-mono tracking-widest focus:outline-none focus:border-[#1B5DF1] focus:ring-2 focus:ring-[#1B5DF1]/20 disabled:opacity-60"
+                        />
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={handleSendPhoneOtp}
+                            disabled={isSendingOtp || otpCountdown > 0 || otpVerified}
+                            className="px-3 py-2 rounded-lg text-xs font-semibold bg-[#1769E0] hover:bg-blue-700 text-white disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            {isSendingOtp && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                            {otpCountdown > 0
+                              ? `Resend (${otpCountdown}s)`
+                              : otpSent
+                              ? 'Resend OTP'
+                              : 'Send OTP'}
+                          </button>
+                          {!otpVerified && (
+                            <button
+                              type="button"
+                              onClick={handleVerifyPhoneOtp}
+                              disabled={isVerifyingOtp || phoneOtp.trim().length < 4}
+                              className="px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition-colors"
+                            >
+                              {isVerifyingOtp && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                              Verify
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {otpMessage && !otpError && (
+                        <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                          {otpMessage}
+                        </p>
+                      )}
+                      {otpError && (
+                        <p className="text-[11px] font-medium text-red-600 dark:text-red-400">
+                          {otpError}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-col gap-1.5">

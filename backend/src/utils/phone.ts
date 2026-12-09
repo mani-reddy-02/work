@@ -22,6 +22,23 @@ export function buildPhoneVariants(rawPhone?: string | null): string[] {
 }
 
 /**
+ * Compares two phone strings across formatting/country-code variants (e.g., 9876543210 vs +91 9876543210).
+ */
+export function isSamePhoneNumber(a?: string | null, b?: string | null): boolean {
+  const ta = (a || '').trim();
+  const tb = (b || '').trim();
+  if (!ta || !tb) return ta === tb;
+  if (ta === tb) return true;
+
+  const da = ta.replace(/\D/g, '');
+  const db = tb.replace(/\D/g, '');
+  if (!da || !db) return false;
+  if (da === db) return true;
+
+  return da.length >= 10 && db.length >= 10 && da.slice(-10) === db.slice(-10);
+}
+
+/**
  * Syncs a hospital/lab admin user's login & recovery phone without violating unique constraints.
  */
 export async function syncUserPhoneIfAvailable(userId: string, rawPhone?: string | null): Promise<boolean> {

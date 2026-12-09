@@ -66,7 +66,7 @@ export const profileService = {
     }
   },
 
-  async updateProfile(token: string, payload: Partial<AdminProfileData>): Promise<{ success: boolean; data?: AdminProfileData; error?: string; message?: string }> {
+  async updateProfile(token: string, payload: Partial<AdminProfileData> & { otp?: string }): Promise<{ success: boolean; data?: AdminProfileData; error?: string; message?: string }> {
     try {
       const res = await fetch(`${API_BASE_URL}/users/me`, {
         method: 'PUT',
@@ -145,6 +145,42 @@ export const profileService = {
       return { success: true, data: { ...DEFAULT_SETTINGS, ...json.data } };
     } catch (err: any) {
       return { success: false, error: err.message || 'Network error saving settings' };
+    }
+  },
+
+  async sendWhatsAppOtp(phone: string): Promise<{ success: boolean; message?: string; error?: string }> {
+    try {
+      const cleanPhone = phone.replace(/\D/g, '');
+      const res = await fetch(`${API_BASE_URL}/auth/whatsapp/send-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: cleanPhone }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        return { success: false, error: json?.error?.message || 'Failed to send WhatsApp OTP' };
+      }
+      return { success: true, message: json?.data?.message || 'OTP sent to your WhatsApp number.' };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Network error sending OTP' };
+    }
+  },
+
+  async verifyWhatsAppOtp(phone: string, code: string): Promise<{ success: boolean; error?: string }> {
+    try {
+      const cleanPhone = phone.replace(/\D/g, '');
+      const res = await fetch(`${API_BASE_URL}/auth/whatsapp/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: cleanPhone, code: code.trim() }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        return { success: false, error: json?.error?.message || 'Invalid or expired OTP' };
+      }
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Network error verifying OTP' };
     }
   }
 };

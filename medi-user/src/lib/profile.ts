@@ -101,7 +101,7 @@ export const useProfile = () => {
     };
   }, []);
 
-  const updateProfile = async (newProfile: Partial<UserProfile>) => {
+  const updateProfile = async (newProfile: Partial<UserProfile> & { otp?: string }) => {
     setIsLoading(true);
     setError(null);
     const res = await profileApi.updateProfile(newProfile);

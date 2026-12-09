@@ -72,6 +72,7 @@ export interface UpdateUserDto {
   name?: string;
   email?: string;
   phone?: string;
+  otp?: string;
   dob?: string | null;
   gender?: string | null;
   avatar?: string | null;
