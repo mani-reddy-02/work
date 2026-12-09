@@ -1,10 +1,12 @@
 import { Shield, Key, Smartphone, ArrowRight, ArrowLeft } from "lucide-react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { useTranslation } from "react-i18next"
 
 export function Security() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { t } = useTranslation();
+  const isLabRoute = location.pathname.startsWith('/lab');
   return (
     <div className="flex flex-col bg-background min-h-[calc(100vh-80px)] pb-24 transition-colors">
       <div className="sticky top-0 z-30 bg-background pt-4 pb-3 px-4 flex items-center gap-3 border-b border-border">
@@ -19,7 +21,7 @@ export function Security() {
 
           <div className="flex flex-col gap-4">
             
-            <div onClick={() => navigate('/security/change-password')} className="flex items-center justify-between p-4 bg-background rounded-2xl shadow-sm border border-border hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors cursor-pointer group">
+            <div onClick={() => navigate(isLabRoute ? '/lab/security/change-password' : '/security/change-password')} className="flex items-center justify-between p-4 bg-background rounded-2xl shadow-sm border border-border hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors cursor-pointer group">
               <div className="flex items-center gap-4">
                 <div className="w-10 h-10 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center group-hover:scale-110 transition-transform">
                   <Key className="w-5 h-5" />
@@ -32,7 +34,7 @@ export function Security() {
               <ArrowRight className="w-5 h-5 text-gray-400 group-hover:text-emerald-500 transition-colors" />
             </div>
 
-            <div onClick={() => navigate('/security/privacy-policy')} className="flex items-center justify-between p-4 bg-background rounded-2xl shadow-sm border border-border hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors cursor-pointer group">
+            <div onClick={() => navigate(isLabRoute ? '/lab/security/privacy-policy' : '/security/privacy-policy')} className="flex items-center justify-between p-4 bg-background rounded-2xl shadow-sm border border-border hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors cursor-pointer group">
               <div className="flex items-center gap-4">
                 <div className="w-10 h-10 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-400 flex items-center justify-center group-hover:scale-110 transition-transform">
                   <Shield className="w-5 h-5" />

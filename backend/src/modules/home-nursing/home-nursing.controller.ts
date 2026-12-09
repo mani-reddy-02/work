@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { Role } from '@prisma/client';
 import { sendNotification } from '../notifications/notifications.service';
 import { calculateHaversineDistanceKm, formatDistanceText, parseGeoParams, getEffectiveCoordinates } from '../../utils/geo';
+import { maskTrailingPhoneNumber } from '../../utils/phoneCrypto';
 
 // Generate unique human-readable booking number
 const generateBookingNumber = (): string => {
@@ -1102,7 +1103,7 @@ export const getNurseDashboard = async (req: Request, res: Response, next: NextF
       id: b.id,
       bookingNumber: b.bookingNumber,
       name: b.patientName,
-      patientPhone: b.patientPhone,
+      patientPhone: maskTrailingPhoneNumber(b.patientPhone),
       patientEmail: b.patientEmail,
       service: b.service?.name || 'Home Nursing',
       serviceCategory: b.service?.category,
@@ -1186,7 +1187,7 @@ export const getNurseVisits = async (req: Request, res: Response, next: NextFunc
       id: b.id,
       bookingNumber: b.bookingNumber,
       name: b.patientName,
-      patientPhone: b.patientPhone,
+      patientPhone: maskTrailingPhoneNumber(b.patientPhone),
       patientEmail: b.patientEmail,
       service: b.service?.name || 'Home Nursing',
       serviceCategory: b.service?.category,

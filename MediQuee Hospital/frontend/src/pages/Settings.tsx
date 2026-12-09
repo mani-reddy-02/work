@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Moon, Sun, Globe, ArrowLeft, Volume2, VolumeX, RefreshCw, BellRing } from "lucide-react"
+import { Moon, Sun, ArrowLeft, Volume2, VolumeX, RefreshCw } from "lucide-react"
 import { motion } from "framer-motion"
 import { useTheme } from "@/context/ThemeContext"
 import { useTranslation } from "react-i18next"
@@ -9,7 +9,7 @@ import { useToast } from "@/context/ToastContext"
 export function Settings() {
   const navigate = useNavigate();
   const { theme, toggleTheme } = useTheme();
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { toast } = useToast();
 
   const [soundEnabled, setSoundEnabled] = useState(() => {
@@ -19,12 +19,6 @@ export function Settings() {
   const [autoRefreshInterval, setAutoRefreshInterval] = useState(() => {
     return localStorage.getItem('mediquee_refresh_interval') || '30';
   });
-
-  const toggleLanguage = () => {
-    const newLang = i18n.language === 'en' ? 'te' : 'en';
-    i18n.changeLanguage(newLang);
-    localStorage.setItem('language', newLang);
-  };
 
   const toggleSound = () => {
     const nextVal = !soundEnabled;
@@ -55,9 +49,9 @@ export function Settings() {
 
       <div className="p-4 max-w-2xl mx-auto w-full flex flex-col gap-6">
         
-        {/* Appearance & Locale */}
+        {/* Appearance */}
         <div className="bg-surface rounded-2xl md:rounded-3xl p-5 md:p-6 shadow-xs border border-border transition-colors">
-          <p className="text-xs font-bold text-muted uppercase tracking-wider mb-4">Display & Regional</p>
+          <p className="text-xs font-bold text-muted uppercase tracking-wider mb-4">Display</p>
           <div className="flex flex-col gap-3.5">
             
             {/* Dark Mode Toggle */}
@@ -81,26 +75,6 @@ export function Settings() {
                   animate={{ x: theme === 'dark' ? 24 : 0 }}
                   transition={{ type: "spring", stiffness: 500, damping: 30 }}
                 />
-              </button>
-            </div>
-
-            {/* Language Toggle */}
-            <div className="flex items-center justify-between p-4 bg-background rounded-2xl shadow-xs border border-border transition-colors">
-              <div className="flex items-center gap-3.5">
-                <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                  <Globe className="w-5 h-5" />
-                </div>
-                <div className="flex flex-col">
-                  <span className="font-semibold text-foreground text-sm">{t('change_language', 'Change Language')}</span>
-                  <span className="text-xs text-muted">English / తెలుగు</span>
-                </div>
-              </div>
-              
-              <button 
-                onClick={toggleLanguage}
-                className="px-4 py-2 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 font-bold text-xs rounded-xl hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors cursor-pointer"
-              >
-                {i18n.language === 'te' ? 'తెలుగు' : 'English'}
               </button>
             </div>
 

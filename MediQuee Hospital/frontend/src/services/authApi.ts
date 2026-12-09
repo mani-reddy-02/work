@@ -290,6 +290,8 @@ export const authApi = {
     phone: string;
     otp: string;
     newPassword: string;
+    identifier?: string;
+    role?: string;
   }): Promise<{ success: boolean; message?: string; error?: string }> {
     try {
       const response = await fetch(`${API_BASE_URL}/auth/forgot-password/reset`, {
@@ -299,6 +301,8 @@ export const authApi = {
           phone: payload.phone.replace(/\D/g, ''),
           otp: payload.otp.trim(),
           newPassword: payload.newPassword,
+          ...(payload.identifier ? { identifier: payload.identifier.trim() } : {}),
+          ...(payload.role ? { role: payload.role } : {}),
         }),
       });
 

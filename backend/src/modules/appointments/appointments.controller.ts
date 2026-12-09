@@ -3,6 +3,7 @@ import { prisma } from '../../config/prisma';
 import { Prisma, Role, BookingStatus } from '@prisma/client';
 import { sendNotification } from '../notifications/notifications.service';
 import { checkAndExpireDoctorOverrides } from '../doctors/doctor-override.service';
+import { maskTrailingPhoneNumber } from '../../utils/phoneCrypto';
 
 export const createAppointment = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -737,7 +738,7 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
             diseaseName: testNames.join(', ') || primaryTestName,
             patientId: labBooking.patientId,
             patientName: labBooking.patient?.name || 'Patient',
-            patientPhone: labBooking.patient?.phone || '',
+            patientPhone: userRole === Role.NURSE ? maskTrailingPhoneNumber(labBooking.patient?.phone) : (labBooking.patient?.phone || ''),
             patientAge: resolvedAge,
             patientGender: resolvedGender,
             place: labBooking.collectionAddress || labBooking.patient?.address || null,
@@ -879,7 +880,9 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
             diseaseName: nursingBooking.service?.name || 'Home Nursing Care',
             patientId: nursingBooking.userId,
             patientName: nursingBooking.patientName || nursingBooking.user?.name || 'Patient',
-            patientPhone: nursingBooking.patientPhone || nursingBooking.user?.phone || '',
+            patientPhone: userRole === Role.NURSE
+              ? maskTrailingPhoneNumber(nursingBooking.patientPhone || nursingBooking.user?.phone)
+              : (nursingBooking.patientPhone || nursingBooking.user?.phone || ''),
             patientAge: resolvedAge,
             patientGender: resolvedGender,
             place: nursingBooking.address || nursingBooking.user?.address || null,
@@ -1064,7 +1067,7 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
         diseaseName: booking.condition?.name || null,
         patientId: booking.patientId,
         patientName: booking.patientName,
-        patientPhone: booking.patientPhone,
+        patientPhone: userRole === Role.NURSE ? maskTrailingPhoneNumber(booking.patientPhone) : booking.patientPhone,
         patientAge: resolvedAge,
         patientGender: resolvedGender,
         place: booking.place || booking.patient?.address || null,
@@ -1375,7 +1378,7 @@ export const getMyAppointments = async (req: Request, res: Response, next: NextF
         departmentName: b.department.name,
         diseaseName: b.condition?.name || null,
         patientName: b.patientName,
-        patientPhone: b.patientPhone,
+        patientPhone: req.user?.role === Role.NURSE ? maskTrailingPhoneNumber(b.patientPhone) : b.patientPhone,
         patientAge: b.patientAge,
         patientGender: b.patientGender,
         place: b.place || null,

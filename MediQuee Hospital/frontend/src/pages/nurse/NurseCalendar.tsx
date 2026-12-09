@@ -26,6 +26,7 @@ import { nurseApi, type NurseVisit } from "@/services/nurseApi"
 import { useNavigate } from "react-router-dom"
 import { useToast } from "@/context/ToastContext"
 import { NurseVisitDetailModal } from "@/components/nurse/NurseVisitDetailModal"
+import { HospitalCallModal } from "@/components/common/HospitalCallModal"
 
 export function NurseCalendar() {
   const navigate = useNavigate();
@@ -38,6 +39,7 @@ export function NurseCalendar() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [selectedVisit, setSelectedVisit] = useState<NurseVisit | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [callModalTarget, setCallModalTarget] = useState<{ id: string; name: string; phone?: string } | null>(null);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [shiftFilter, setShiftFilter] = useState<'all' | 'day' | 'night'>('all');
   const [isMonthExpanded, setIsMonthExpanded] = useState(false);
@@ -611,14 +613,17 @@ export function NurseCalendar() {
 
                     {/* Direct Action Buttons */}
                     <div className="flex items-center gap-2 pt-1 border-t border-border/40">
-                      <a 
-                        href={`tel:${visit.patientPhone}`}
-                        onClick={(e) => e.stopPropagation()}
-                        className="px-3.5 py-2 bg-gray-50 border border-border text-[#0A1A3D] rounded-xl font-bold hover:bg-gray-100 transition-colors text-[13px] flex items-center gap-1.5"
-                        title={`Call ${visit.name}`}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCallModalTarget({ id: visit.id, name: visit.name, phone: visit.patientPhone });
+                        }}
+                        className="px-3.5 py-2 bg-gray-50 border border-border text-[#0A1A3D] rounded-xl font-bold hover:bg-gray-100 transition-colors text-[13px] flex items-center gap-1.5 cursor-pointer"
+                        title="Call patient via MediQuee Masked Line"
                       >
                         <Phone className="w-3.5 h-3.5 text-[#1769E0]" /> Call
-                      </a>
+                      </button>
 
                       {isInProgress ? (
                         <div className="flex-1 py-1.5 text-center text-[11px] font-bold text-amber-800 bg-amber-50 rounded-xl border border-amber-200 flex items-center justify-center gap-1">
@@ -662,6 +667,15 @@ export function NurseCalendar() {
         onClose={() => { setIsModalOpen(false); setSelectedVisit(null); }}
         onUpdateStatus={handleUpdateStatus}
         actionLoadingId={actionLoadingId}
+      />
+
+      <HospitalCallModal
+        isOpen={Boolean(callModalTarget)}
+        onClose={() => setCallModalTarget(null)}
+        bookingId={callModalTarget?.id}
+        bookingType="NURSING"
+        patientName={callModalTarget?.name}
+        patientPhone={callModalTarget?.phone}
       />
     </div>
   )

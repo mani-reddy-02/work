@@ -101,9 +101,20 @@ async function runTests() {
       updatedAt: new Date('2026-01-02T00:00:00Z'),
     },
     {
+      id: 'user-patient-shared-1',
+      email: 'gorkalsreenu1@gmail.com',
+      phone: '8309188159', // Patient account sharing the hospital contact phone
+      role: 'PATIENT',
+      active: true,
+      hospitalId: null,
+      passwordHash: await bcrypt.hash('PatientOldPass123', 10),
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
+    },
+    {
       id: 'user-sm-admin-1',
       email: 'gorkalsreenu10@gmail.com',
-      phone: '9000011111', // Old number before Hospital Info phone change
+      phone: '7656765235', // Old number before Hospital Info phone change
       role: 'HOSPITAL_ADMIN',
       active: true,
       hospitalId: 'hosp-sm-1',
@@ -121,6 +132,39 @@ async function runTests() {
       passwordHash: await bcrypt.hash('OldPass123', 10),
       createdAt: new Date('2026-01-01T00:00:00Z'),
       updatedAt: new Date('2026-01-01T00:00:00Z'),
+    },
+    {
+      id: 'user-nurse-1',
+      email: 'nurse@hospital.com',
+      phone: '9777700001',
+      role: 'NURSE',
+      active: true,
+      hospitalId: 'hosp-sm-1',
+      passwordHash: await bcrypt.hash('NurseOld123', 10),
+      createdAt: new Date('2026-01-03T00:00:00Z'),
+      updatedAt: new Date('2026-01-03T00:00:00Z'),
+    },
+    {
+      id: 'user-recp-1',
+      email: 'receptionist@hospital.com',
+      phone: '9777700002',
+      role: 'RECEPTIONIST',
+      active: true,
+      hospitalId: 'hosp-sm-1',
+      passwordHash: await bcrypt.hash('RecpOld123', 10),
+      createdAt: new Date('2026-01-03T00:00:00Z'),
+      updatedAt: new Date('2026-01-03T00:00:00Z'),
+    },
+    {
+      id: 'user-lab-1',
+      email: 'lab@hospital.com',
+      phone: '9777700003',
+      role: 'LAB_ADMIN',
+      active: true,
+      hospitalId: 'hosp-sm-1',
+      passwordHash: await bcrypt.hash('LabOld123', 10),
+      createdAt: new Date('2026-01-03T00:00:00Z'),
+      updatedAt: new Date('2026-01-03T00:00:00Z'),
     },
   ];
 
@@ -333,16 +377,16 @@ async function runTests() {
     });
     assert.strictEqual(reuseRes.status, 400);
 
-    // 6. SM Hospital scenario: hospital.contactPhone was updated to 8309188159 while user.phone still held 9000011111
+    // 6. SM Hospital scenario: hospital.contactPhone=8309188159 is ALSO owned by a PATIENT account
     const smEmailOtpRes = await makeJsonRequest(baseUrl, '/api/v1/auth/forgot-password/send-otp', {
       identifier: 'gorkalsreenu10@gmail.com',
       role: 'admin',
     });
     assert.strictEqual(smEmailOtpRes.status, 200, `SM Hospital email lookup failed: ${JSON.stringify(smEmailOtpRes.body)}`);
-    assert.strictEqual(smEmailOtpRes.body.data.maskedPhone, '+91 ******8159', 'OTP must go to new hospital mobile 8309188159, not old 9000011111');
+    assert.strictEqual(smEmailOtpRes.body.data.maskedPhone, '+91 ******8159', 'OTP must go to new hospital mobile 8309188159');
     assert.strictEqual(sentMessages[1].recipientPhone, '918309188159');
 
-    // Reset via OTP received on new hospital mobile 8309188159 must succeed and sync user.phone
+    // Cross-account OTP ownership guard: verified OTP on 8309188159 must NOT reset Doctor (9876543210)
     const smOtp = sentMessages[1].otpCode;
     const smVerify = await makeJsonRequest(baseUrl, '/api/v1/auth/forgot-password/verify-otp', {
       phone: smEmailOtpRes.body.data.phone,
@@ -350,16 +394,40 @@ async function runTests() {
     });
     assert.strictEqual(smVerify.status, 200);
 
+    const hijackAttempt = await makeJsonRequest(baseUrl, '/api/v1/auth/forgot-password/reset', {
+      phone: smEmailOtpRes.body.data.phone,
+      otp: smOtp,
+      newPassword: 'HijackPassword123',
+      identifier: 'dr.ravi@hospital.com',
+      role: 'doctor',
+    });
+    assert.strictEqual(hijackAttempt.status, 400, 'Verified OTP phone must match target account');
+
+    // Reset via OTP received on new hospital mobile 8309188159 must update HOSPITAL_ADMIN (not PATIENT)
     const smReset = await makeJsonRequest(baseUrl, '/api/v1/auth/forgot-password/reset', {
       phone: smEmailOtpRes.body.data.phone,
       otp: smOtp,
       newPassword: 'SmHospitalNewPass1',
+      identifier: 'gorkalsreenu10@gmail.com',
+      role: 'admin',
     });
     assert.strictEqual(smReset.status, 200, `SM Hospital reset failed: ${JSON.stringify(smReset.body)}`);
-    assert.strictEqual(await bcrypt.compare('SmHospitalNewPass1', mockUsers[1].passwordHash), true);
-    assert.strictEqual(mockUsers[1].phone, '8309188159', 'Successful reset against hospital contactPhone must sync user.phone');
+    const smAdmin = mockUsers.find((u) => u.id === 'user-sm-admin-1')!;
+    const sharedPatient = mockUsers.find((u) => u.id === 'user-patient-shared-1')!;
+    assert.strictEqual(await bcrypt.compare('SmHospitalNewPass1', smAdmin.passwordHash), true, 'HOSPITAL_ADMIN password must be updated');
+    assert.strictEqual(await bcrypt.compare('PatientOldPass123', sharedPatient.passwordHash), true, 'PATIENT password sharing phone 8309188159 must NOT be overwritten');
 
-    // 7. Lookup by new hospital contactPhone directly also resolves hospital admin & respects Hospital Info updates
+    // 7. Entering hospital phone 8309188159 directly with role=admin resolves HOSPITAL_ADMIN (not PATIENT)
+    // Bypass 60s resend cooldown in test store
+    otpStore[otpStore.length - 1].lastResentAt = new Date(Date.now() - 61_000);
+    const bySharedPhoneRes = await makeJsonRequest(baseUrl, '/api/v1/auth/forgot-password/send-otp', {
+      identifier: '8309188159',
+      role: 'admin',
+    });
+    assert.strictEqual(bySharedPhoneRes.status, 200, `Hospital lookup by shared phone failed: ${JSON.stringify(bySharedPhoneRes.body)}`);
+    assert.strictEqual(bySharedPhoneRes.body.data.maskedPhone, '+91 ******8159');
+
+    // 8. PUT /api/v1/hospital/profile updates non-conflicting phone & syncs HOSPITAL_ADMIN user.phone
     const profileUpdateRes = await makeJsonRequest(
       baseUrl,
       '/api/v1/hospital/profile',
@@ -367,7 +435,7 @@ async function runTests() {
       'PUT'
     );
     assert.strictEqual(profileUpdateRes.status, 200);
-    assert.strictEqual(mockUsers[1].phone, '8888777766', 'PUT /api/v1/hospital/profile must sync facility admin User.phone');
+    assert.strictEqual(smAdmin.phone, '8888777766', 'PUT /api/v1/hospital/profile must sync facility admin User.phone');
 
     const byNewPhoneRes = await makeJsonRequest(baseUrl, '/api/v1/auth/forgot-password/send-otp', {
       identifier: '8888777766',
@@ -375,7 +443,40 @@ async function runTests() {
     });
     assert.strictEqual(byNewPhoneRes.status, 200);
     assert.strictEqual(byNewPhoneRes.body.data.maskedPhone, '+91 ******7766');
-    assert.strictEqual(sentMessages[2].recipientPhone, '918888777766');
+    assert.strictEqual(sentMessages[3].recipientPhone, '918888777766');
+
+    // 9. Verify Nurse, Receptionist, and Lab roles can change/reset password via WhatsApp OTP
+    for (const [idx, caseRole, email, expectedRecip] of [
+      [0, 'nurse', 'nurse@hospital.com', '919777700001'],
+      [1, 'receptionist', 'receptionist@hospital.com', '919777700002'],
+      [2, 'lab', 'lab@hospital.com', '919777700003'],
+    ] as const) {
+      const sRes = await makeJsonRequest(baseUrl, '/api/v1/auth/forgot-password/send-otp', {
+        identifier: email,
+        role: caseRole,
+      });
+      assert.strictEqual(sRes.status, 200, `${caseRole} send-otp failed: ${JSON.stringify(sRes.body)}`);
+      const lastMsg = sentMessages[sentMessages.length - 1];
+      assert.strictEqual(lastMsg.recipientPhone, expectedRecip);
+
+      const vRes = await makeJsonRequest(baseUrl, '/api/v1/auth/forgot-password/verify-otp', {
+        phone: sRes.body.data.phone,
+        code: lastMsg.otpCode,
+      });
+      assert.strictEqual(vRes.status, 200);
+
+      const nextPass = `RolePass_${idx}_2026`;
+      const rRes = await makeJsonRequest(baseUrl, '/api/v1/auth/forgot-password/reset', {
+        phone: sRes.body.data.phone,
+        otp: lastMsg.otpCode,
+        newPassword: nextPass,
+        identifier: email,
+        role: caseRole,
+      });
+      assert.strictEqual(rRes.status, 200, `${caseRole} reset failed: ${JSON.stringify(rRes.body)}`);
+      const u = mockUsers.find((usr) => usr.email === email)!;
+      assert.strictEqual(await bcrypt.compare(nextPass, u.passwordHash), true);
+    }
 
     console.log('ALL FORGOT PASSWORD WHATSAPP OTP & HOSPITAL PHONE SYNC TESTS PASSED! ✔');
   } finally {

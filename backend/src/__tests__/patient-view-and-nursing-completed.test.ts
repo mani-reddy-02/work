@@ -14,6 +14,7 @@ async function runTests() {
 
   const hospAAdminToken = jwt.sign({ userId: 'hosp-a-admin' }, secret);
   const hospBAdminToken = jwt.sign({ userId: 'hosp-b-admin' }, secret);
+  const nurseToken = jwt.sign({ userId: 'nurse-1' }, secret);
 
   const origUserFindUnique = prisma.user.findUnique;
   const origOpFindUnique = prisma.oPBooking.findUnique;
@@ -33,6 +34,9 @@ async function runTests() {
     }
     if (where.id === 'hosp-b-admin') {
       return { id: 'hosp-b-admin', role: 'HOSPITAL_ADMIN', active: true, hospitalId: 'hosp-b', hospital: { verificationStatus: 'APPROVED' } };
+    }
+    if (where.id === 'nurse-1') {
+      return { id: 'nurse-1', name: 'Nurse Anjali', email: null, role: 'NURSE', active: true, hospitalId: 'hosp-a', hospital: { name: 'MediQuee Clinic A', verificationStatus: 'APPROVED' } };
     }
     return null;
   };
@@ -107,10 +111,21 @@ async function runTests() {
     user: { id: 'patient-2', name: 'Nursing Patient', phone: '9000000002', email: null, dob: null, gender: 'Female', address: 'Madhapur' }
   };
 
+  const mockAssignedVisit = {
+    ...mockNursingBooking,
+    id: '22222222-2222-4222-8222-222222222222',
+    bookingNumber: 'MQ-HN-TEST-1002',
+    serviceDate: new Date(),
+    status: 'ASSIGNED',
+  };
+
   (prisma.homeNursingBooking as any).findUnique = async ({ where }: any) => (where.id === nursingUuid ? mockNursingBooking : null);
   (prisma.homeNursingBooking as any).findFirst = async () => null;
   (prisma.homeNursingBooking as any).findMany = async ({ where }: any) => {
     capturedNursingQueries.push(where);
+    if (where?.nurseId) {
+      return [mockNursingBooking, mockAssignedVisit];
+    }
     return [mockNursingBooking];
   };
 
@@ -165,6 +180,20 @@ async function runTests() {
     const qCompleted = capturedNursingQueries[1];
     assert.strictEqual(qCompleted.status, 'COMPLETED');
     assert.strictEqual(qCompleted.OR, undefined, 'status=COMPLETED should not restrict serviceDate >= todayISTStart');
+
+    // 7. Nurse endpoints and appointment detail mask patient phone numbers
+    const nurseDashRes = await reqJson(`/api/v1/home-nursing/nurse/dashboard`, nurseToken);
+    assert.strictEqual(nurseDashRes.status, 200);
+    assert.strictEqual(nurseDashRes.body.data.nextVisit?.patientPhone, '•••• ••0002', 'Nurse dashboard nextVisit must mask patientPhone');
+    assert.strictEqual(nurseDashRes.body.data.todayVisits[0]?.patientPhone, '•••• ••0002', 'Nurse dashboard todayVisits must mask patientPhone');
+
+    const nurseVisitsRes = await reqJson(`/api/v1/home-nursing/nurse/visits`, nurseToken);
+    assert.strictEqual(nurseVisitsRes.status, 200);
+    assert.strictEqual(nurseVisitsRes.body.data.all[0].patientPhone, '•••• ••0002', 'Nurse visits must mask patientPhone');
+
+    const nurseApptDetailRes = await reqJson(`/api/v1/appointments/${nursingUuid}`, nurseToken);
+    assert.strictEqual(nurseApptDetailRes.status, 200);
+    assert.strictEqual(nurseApptDetailRes.body.data.patientPhone, '•••• ••0002', 'Nurse patient detail must mask patientPhone');
 
     console.log('ALL PATIENT VIEW & HOME NURSING COMPLETED TESTS PASSED!');
   } finally {

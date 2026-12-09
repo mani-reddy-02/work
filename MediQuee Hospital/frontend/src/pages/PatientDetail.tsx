@@ -207,7 +207,8 @@ export function PatientDetail() {
       // Fetch authentic longitudinal clinical history
       const patientPhone = data.patientPhone;
       const patientUserId = data.patientId;
-      const searchIdentifier = patientPhone || patientUserId;
+      const isMaskedPhone = typeof patientPhone === 'string' && (patientPhone.includes('•') || patientPhone.includes('*'));
+      const searchIdentifier = (!isMaskedPhone && patientPhone) ? patientPhone : patientUserId;
 
       if (searchIdentifier) {
         try {

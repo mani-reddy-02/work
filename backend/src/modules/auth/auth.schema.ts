@@ -118,5 +118,7 @@ export const forgotPasswordResetSchema = z.object({
     phone: z.string().min(10, 'Valid mobile number is required'),
     otp: z.string().min(4, 'OTP is required'),
     newPassword: z.string().min(6, 'Password must be at least 6 characters'),
+    identifier: z.string().optional(),
+    role: z.string().optional(),
   }),
 });

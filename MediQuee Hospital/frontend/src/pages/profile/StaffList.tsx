@@ -118,7 +118,7 @@ export function StaffList() {
     if (type === 'doctors') navigate("/add-doctor");
     else if (type === 'nurses') navigate("/add-nurse");
     else if (type === 'receptionists') navigate("/add-receptionist");
-    else if (type === 'labs') navigate("/profile/staff/add-lab");
+    else if (type === 'labs') navigate("/add-lab");
   };
 
   return (

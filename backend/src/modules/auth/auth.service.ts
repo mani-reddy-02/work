@@ -532,20 +532,18 @@ export class AuthService {
     }
   }
 
-  /**
-   * Dispatches a WhatsApp OTP for password recovery if user exists
-   */
-  static async forgotPasswordSendOtp(identifier: string, selectedRole?: string) {
+  private static async resolveForgotPasswordUser(identifier: string, selectedRole?: string) {
     const raw = (identifier || '').trim();
-    if (!raw) {
-      throw new Error('Please enter your registered mobile number or email');
-    }
+    if (!raw) return null;
 
     const isEmail = raw.includes('@');
-    const cleanDigits = raw.replace(/\D/g, '');
     const expectedDbRole = selectedRole?.trim()
       ? UI_ROLE_TO_DB_ROLE[selectedRole.trim().toLowerCase()]
       : undefined;
+
+    if (selectedRole && selectedRole.trim() && !expectedDbRole) {
+      return null;
+    }
 
     const searchConditions: any[] = isEmail
       ? [{ email: { equals: raw, mode: 'insensitive' } }]
@@ -554,12 +552,14 @@ export class AuthService {
     let user = await prisma.user.findFirst({
       where: {
         OR: searchConditions,
+        ...(expectedDbRole ? { role: expectedDbRole } : {}),
       },
       include: {
         hospital: {
           select: {
             id: true,
             name: true,
+            businessType: true,
             contactPhone: true,
             contactEmail: true,
             updatedAt: true,
@@ -568,7 +568,7 @@ export class AuthService {
       },
     });
 
-    // Fallback: if hospital contactPhone/contactEmail was edited after registration, resolve the facility admin
+    // Fallback: if hospital contactPhone/contactEmail was edited after registration (or another role owns that personal phone), resolve the facility admin
     if (!user && (!expectedDbRole || expectedDbRole === Role.HOSPITAL_ADMIN || expectedDbRole === Role.LAB_ADMIN)) {
       const hospitalSearchConditions: any[] = isEmail
         ? [{ contactEmail: { equals: raw, mode: 'insensitive' } }]
@@ -590,6 +590,7 @@ export class AuthService {
               select: {
                 id: true,
                 name: true,
+                businessType: true,
                 contactPhone: true,
                 contactEmail: true,
                 updatedAt: true,
@@ -601,28 +602,45 @@ export class AuthService {
       }
     }
 
-    if (!user) {
-      throw new Error('No user account found with this mobile number or email.');
+    return user;
+  }
+
+  /**
+   * Dispatches a WhatsApp OTP for password recovery if user exists
+   */
+  static async forgotPasswordSendOtp(identifier: string, selectedRole?: string) {
+    const raw = (identifier || '').trim();
+    if (!raw) {
+      throw new Error('Please enter your registered mobile number or email');
     }
 
-    if (selectedRole && selectedRole.trim()) {
-      if (!expectedDbRole || expectedDbRole !== user.role) {
-        throw new Error('No active account found for the selected role with this mobile number or email.');
-      }
+    const isEmail = raw.includes('@');
+    const cleanDigits = raw.replace(/\D/g, '');
+    const user = await this.resolveForgotPasswordUser(raw, selectedRole);
+
+    if (!user) {
+      throw new Error(
+        selectedRole && selectedRole.trim()
+          ? 'No active account found for the selected role with this mobile number or email.'
+          : 'No user account found with this mobile number or email.'
+      );
     }
 
     if (!user.active) {
       throw new Error('Account is deactivated. Please contact your administrator.');
     }
 
-    // For Hospital/Lab Admin accounts, honor updated facility contactPhone when configured as a valid mobile number
+    // For primary Hospital/Standalone-Lab Admin accounts, honor updated facility contactPhone; sub-staff use their own phone first
     let targetOtpPhone = user.phone || '';
-    const isFacilityAdmin = user.role === Role.HOSPITAL_ADMIN || user.role === Role.LAB_ADMIN;
+    const isPrimaryFacilityAdmin =
+      user.role === Role.HOSPITAL_ADMIN ||
+      (user.role === Role.LAB_ADMIN && user.hospital?.businessType === BusinessType.LABORATORY);
+    const isFacilityAdminRole = user.role === Role.HOSPITAL_ADMIN || user.role === Role.LAB_ADMIN;
     const hospPhone = user.hospital?.contactPhone?.trim() || '';
     const hospDigits = hospPhone.replace(/\D/g, '');
     const userDigits = (user.phone || '').replace(/\D/g, '');
 
-    if (isFacilityAdmin && hospDigits.length >= 10) {
+    if (isFacilityAdminRole && hospDigits.length >= 10) {
       const hospLast10 = hospDigits.slice(-10);
       const userLast10 = userDigits.length >= 10 ? userDigits.slice(-10) : userDigits;
       const matchedHospitalPhone = !isEmail && cleanDigits.length >= 10 && hospLast10 === cleanDigits.slice(-10);
@@ -635,7 +653,7 @@ export class AuthService {
       if (
         !targetOtpPhone ||
         matchedHospitalPhone ||
-        (hospLast10 !== userLast10 && (hospUpdatedAfterUser || isLikelyIndianMobile))
+        (isPrimaryFacilityAdmin && hospLast10 !== userLast10 && (hospUpdatedAfterUser || isLikelyIndianMobile))
       ) {
         targetOtpPhone = hospPhone;
       }
@@ -680,8 +698,14 @@ export class AuthService {
   /**
    * Resets password after verifying WhatsApp OTP
    */
-  static async forgotPasswordReset(payload: { phone: string; otp: string; newPassword: string }) {
-    const { phone, otp, newPassword } = payload;
+  static async forgotPasswordReset(payload: {
+    phone: string;
+    otp: string;
+    newPassword: string;
+    identifier?: string;
+    role?: string;
+  }) {
+    const { phone, otp, newPassword, identifier, role } = payload;
     const cleanPhone = (phone || '').replace(/\D/g, '');
 
     if (!cleanPhone || cleanPhone.length < 10) {
@@ -699,33 +723,8 @@ export class AuthService {
       throw new Error(verifyResult.message || 'Invalid or expired WhatsApp OTP');
     }
 
-    // Find the user directly or via updated hospital contactPhone
-    const phoneVariants = buildPhoneVariants(cleanPhone);
-    let user = await prisma.user.findFirst({
-      where: {
-        OR: phoneVariants.map((p) => ({ phone: p })),
-      },
-    });
-
-    if (!user) {
-      const hospital = await prisma.hospital.findFirst({
-        where: {
-          OR: phoneVariants.map((p) => ({ contactPhone: p })),
-        },
-        select: { id: true },
-      });
-
-      if (hospital) {
-        user = await prisma.user.findFirst({
-          where: {
-            hospitalId: hospital.id,
-            role: { in: [Role.HOSPITAL_ADMIN, Role.LAB_ADMIN] },
-            active: true,
-          },
-          orderBy: { createdAt: 'asc' },
-        });
-      }
-    }
+    // Resolve the exact intended user (preserving email/role disambiguation when phone is shared with another account)
+    const user = await this.resolveForgotPasswordUser(identifier?.trim() || cleanPhone, role);
 
     if (!user) {
       throw new Error('User account not found for this mobile number.');
@@ -735,6 +734,22 @@ export class AuthService {
       throw new Error('Account is deactivated. Please contact your administrator.');
     }
 
+    // Ensure the verified OTP phone actually belongs to this user or (for facility admins) their hospital contactPhone
+    const last10 = cleanPhone.slice(-10);
+    const ownsPersonalPhone = buildPhoneVariants(user.phone).some(
+      (v) => v.replace(/\D/g, '').slice(-10) === last10
+    );
+    const isFacilityAdmin = user.role === Role.HOSPITAL_ADMIN || user.role === Role.LAB_ADMIN;
+    const ownsFacilityPhone =
+      isFacilityAdmin &&
+      buildPhoneVariants(user.hospital?.contactPhone).some(
+        (v) => v.replace(/\D/g, '').slice(-10) === last10
+      );
+
+    if (!ownsPersonalPhone && !ownsFacilityPhone) {
+      throw new Error('Verified OTP number does not match the registered account.');
+    }
+
     // Hash and update password
     const passwordHash = await bcrypt.hash(newPassword, 10);
     await prisma.user.update({
@@ -742,8 +757,7 @@ export class AuthService {
       data: { passwordHash },
     });
 
-    // If reset was verified against an updated hospital contactPhone, sync user.phone safely
-    const last10 = cleanPhone.slice(-10);
+    // If reset was verified against an updated hospital contactPhone, sync user.phone safely (when no conflict)
     const existingDigits = (user.phone || '').replace(/\D/g, '');
     if (!existingDigits || existingDigits.slice(-10) !== last10) {
       await syncUserPhoneIfAvailable(user.id, last10).catch(() => false);

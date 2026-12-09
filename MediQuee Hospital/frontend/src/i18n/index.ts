@@ -9,13 +9,15 @@ const resources = {
   te: { translation: te }
 };
 
-const savedLang = localStorage.getItem('language') || 'en';
+if (typeof window !== 'undefined') {
+  localStorage.removeItem('language');
+}
 
 i18n
   .use(initReactI18next)
   .init({
     resources,
-    lng: savedLang, // default language
+    lng: "en",
     fallbackLng: "en",
     interpolation: {
       escapeValue: false 

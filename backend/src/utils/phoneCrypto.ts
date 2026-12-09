@@ -164,3 +164,16 @@ export function maskPhoneNumber(phone?: string | null): string {
 
   return '****';
 }
+
+/**
+ * Masks a phone number exposing only the last 4 digits (e.g., "•••• ••8159")
+ * for staff portals such as Nurse workflows where direct numbers must stay hidden.
+ */
+export function maskTrailingPhoneNumber(phone?: string | null): string {
+  if (!phone) return '•••• ••••';
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length >= 4) {
+    return `•••• ••${digits.slice(-4)}`;
+  }
+  return '•••• ••••';
+}

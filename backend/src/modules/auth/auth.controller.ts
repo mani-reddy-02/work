@@ -207,8 +207,8 @@ export const forgotPasswordVerifyOtp = async (req: Request, res: Response, next:
 
 export const forgotPasswordReset = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { phone, otp, newPassword } = req.body;
-    const result = await AuthService.forgotPasswordReset({ phone, otp, newPassword });
+    const { phone, otp, newPassword, identifier, role } = req.body;
+    const result = await AuthService.forgotPasswordReset({ phone, otp, newPassword, identifier, role });
     res.json({
       success: true,
       data: result,

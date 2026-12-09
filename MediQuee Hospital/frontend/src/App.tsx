@@ -47,7 +47,6 @@ import { HospitalInfo } from "./pages/profile/HospitalInfo"
 import { StaffManagement } from "./pages/profile/StaffManagement"
 import { StaffList } from "./pages/profile/StaffList"
 import { EditStaff } from "./pages/profile/EditStaff"
-import { AddLabStaff } from "./pages/AddLabStaff"
 import { DepartmentsList } from "./pages/profile/DepartmentsList"
 import { NursingServicesList } from "./pages/profile/NursingServicesList"
 import { PermissionsList } from "./pages/profile/PermissionsList"
@@ -174,7 +173,7 @@ function AnimatedRoutes() {
               <Route path="/add-receptionist" element={<AddReceptionist />} />
               <Route path="/edit-staff/:id" element={<EditStaff />} />
               <Route path="/profile/staff" element={<StaffManagement />} />
-              <Route path="/profile/staff/add-lab" element={<AddLabStaff />} />
+              <Route path="/profile/staff/add-lab" element={<AddLab />} />
               <Route path="/profile/staff/:type" element={<StaffList />} />
             </Route>
           </Route>
@@ -259,6 +258,8 @@ function AnimatedRoutes() {
           <Route path="/lab/test-catalog" element={<TestCatalog />} />
           <Route path="/lab/notifications" element={<LabNotifications />} />
           <Route path="/lab/security" element={<Security />} />
+          <Route path="/lab/security/change-password" element={<ChangePassword />} />
+          <Route path="/lab/security/privacy-policy" element={<PrivacyPolicy />} />
           <Route path="/lab/settings" element={<Settings />} />
         </Route>
       </Routes>

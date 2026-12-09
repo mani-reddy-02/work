@@ -1,8 +1,11 @@
+import { useState } from "react"
 import { X, MapPin, Phone, Clock, Calendar, CheckCircle, Play, FileText, IndianRupee, Copy, ExternalLink, Activity } from "lucide-react"
 import { motion, AnimatePresence } from "framer-motion"
 import { cn } from "@/lib/utils"
 import { type NurseVisit } from "@/services/nurseApi"
 import { useToast } from "@/context/ToastContext"
+import { HospitalCallModal } from "@/components/common/HospitalCallModal"
+import { maskPhoneNumber } from "@/services/callApi"
 
 interface NurseVisitDetailModalProps {
   visit: NurseVisit | null;
@@ -20,6 +23,7 @@ export function NurseVisitDetailModal({
   actionLoadingId,
 }: NurseVisitDetailModalProps) {
   const { toast } = useToast();
+  const [isCallModalOpen, setIsCallModalOpen] = useState(false);
 
   if (!visit) return null;
 
@@ -99,12 +103,9 @@ export function NurseVisitDetailModal({
                 </div>
                 <div>
                   <h3 className="font-bold text-[18px] text-[#0A1A3D]">{visit.name}</h3>
-                  <a
-                    href={`tel:${visit.patientPhone}`}
-                    className="text-[13px] font-semibold text-[#1B5DF1] hover:underline flex items-center gap-1"
-                  >
-                    <Phone className="w-3.5 h-3.5" /> {visit.patientPhone}
-                  </a>
+                  <span className="text-[13px] font-semibold text-muted flex items-center gap-1 mt-0.5">
+                    <Phone className="w-3.5 h-3.5 text-[#1B5DF1]" /> {maskPhoneNumber(visit.patientPhone)}
+                  </span>
                 </div>
               </div>
             </div>
@@ -190,13 +191,15 @@ export function NurseVisitDetailModal({
 
             {/* Action Buttons */}
             <div className="px-5 pb-8 pt-2 flex flex-col gap-2.5">
-              {/* Call button */}
-              <a
-                href={`tel:${visit.patientPhone}`}
-                className="w-full flex items-center justify-center gap-2 py-3.5 bg-gray-50 hover:bg-gray-100 border border-border text-[#0A1A3D] rounded-2xl font-bold text-[14px] transition-colors active:scale-[0.98]"
+              {/* Masked Call button */}
+              <button
+                type="button"
+                onClick={() => setIsCallModalOpen(true)}
+                className="w-full flex items-center justify-center gap-2 py-3.5 bg-gray-50 hover:bg-gray-100 border border-border text-[#0A1A3D] rounded-2xl font-bold text-[14px] transition-colors active:scale-[0.98] cursor-pointer"
+                title="Call patient via MediQuee Masked Line"
               >
-                <Phone className="w-4.5 h-4.5 text-[#1B5DF1]" /> Call Patient
-              </a>
+                <Phone className="w-4.5 h-4.5 text-[#1B5DF1]" /> Call Patient (Masked)
+              </button>
 
               {/* Status-dependent action button */}
               {visit.rawStatus === 'IN_PROGRESS' && (
@@ -226,6 +229,15 @@ export function NurseVisitDetailModal({
           </motion.div>
         </motion.div>
       )}
+
+      <HospitalCallModal
+        isOpen={isCallModalOpen}
+        onClose={() => setIsCallModalOpen(false)}
+        bookingId={visit.id}
+        bookingType="NURSING"
+        patientName={visit.name}
+        patientPhone={visit.patientPhone}
+      />
     </AnimatePresence>
   );
 }
