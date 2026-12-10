@@ -3,13 +3,14 @@ import path from 'path';
 import { supabaseClient, SUPABASE_URL } from '../config/supabase';
 import { PRIVATE_BUCKETS } from '../utils/fileSigning';
 
-export type StorageBucket = 'reports' | 'licenses' | 'avatars' | 'attachments';
+export type StorageBucket = 'reports' | 'licenses' | 'avatars' | 'attachments' | 'icons';
 
 const MIME_MAP: Record<string, string> = {
   '.pdf': 'application/pdf',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.html': 'text/html; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
 };
@@ -23,7 +24,7 @@ class StorageService {
   }
 
   private ensureLocalDirectories() {
-    const buckets: StorageBucket[] = ['reports', 'licenses', 'avatars', 'attachments'];
+    const buckets: StorageBucket[] = ['reports', 'licenses', 'avatars', 'attachments', 'icons'];
     for (const b of buckets) {
       const dir = path.join(this.localUploadsRoot, b);
       if (!fs.existsSync(dir)) {

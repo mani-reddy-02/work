@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import path from 'path';
 import { env } from '../config/env';
 
-export type StorageBucket = 'reports' | 'licenses' | 'avatars' | 'attachments';
+export type StorageBucket = 'reports' | 'licenses' | 'avatars' | 'attachments' | 'icons';
 
 export const PRIVATE_BUCKETS = new Set<StorageBucket>(['reports', 'licenses', 'attachments']);
 

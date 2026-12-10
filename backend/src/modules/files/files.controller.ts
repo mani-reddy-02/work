@@ -16,12 +16,13 @@ const MIME_MAP: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.html': 'text/html; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.txt': 'text/plain; charset=utf-8',
 };
 
-const ALLOWED_BUCKETS = new Set<StorageBucket>(['reports', 'licenses', 'attachments', 'avatars']);
+const ALLOWED_BUCKETS = new Set<StorageBucket>(['reports', 'licenses', 'attachments', 'avatars', 'icons']);
 const SAFE_FILENAME_PATTERN = /^[a-zA-Z0-9._ -]+$/;
 
 function resolveLocalUploadPath(bucket: StorageBucket, fileName: string): string | null {

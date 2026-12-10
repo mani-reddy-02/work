@@ -23,8 +23,9 @@ i18n
     fallbackLng: 'en',
     supportedLngs: ['en', 'te'],
     
-    // We are passing strings directly as keys in our dictionary, so we disable key separator
+    // We are passing strings directly as keys in our dictionary, so we disable key and namespace separators
     keySeparator: false,
+    nsSeparator: false,
     
     interpolation: {
       escapeValue: false // React already safes from xss

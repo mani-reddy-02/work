@@ -111,7 +111,7 @@ export default function TermsAndConditions() {
                 All service bookings, consultation fees, diagnostic test orders, and home nursing packages on <a href="https://mediquee.in" className="text-blue-600 hover:underline font-medium">https://mediquee.in</a> are billed in Indian Rupees (INR / ₹), as detailed on our <Link to="/pricing" className="text-blue-600 hover:underline font-medium">Service Pricing</Link> page.
               </p>
               <ul className="list-disc pl-6 mt-2 space-y-1 text-slate-600">
-                <li>Online payments are securely processed through authorized, RBI-regulated, PCI-DSS Level 1 compliant Indian payment gateways (including Razorpay) supporting UPI, Credit/Debit Cards, NetBanking, and Wallets.</li>
+                <li>Online payments are securely processed through authorized, RBI-regulated, PCI-DSS Level 1 compliant Indian payment gateways (including PayU) supporting UPI, Credit/Debit Cards, NetBanking, and Wallets.</li>
                 <li>MediQuee does not store sensitive card numbers, CVVs, or UPI PINs on its servers.</li>
                 <li>All applicable platform fees and taxes are displayed transparently prior to checkout.</li>
               </ul>

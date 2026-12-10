@@ -7,6 +7,19 @@ import { opAppointmentApi } from '../lib/opAppointmentApi';
 import { labBookingApi } from '../lib/labTestApi';
 import { homeNursingApi } from '../lib/homeNursingApi';
 
+function getRelativeDateYmd(offsetDays: number): string {
+  const d = new Date(Date.now() + offsetDays * 86400000);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+const UPCOMING_DATE_OP = getRelativeDateYmd(5);
+const UPCOMING_DATE_NURSE_1 = getRelativeDateYmd(6);
+const UPCOMING_DATE_NURSE_2 = getRelativeDateYmd(7);
+const EXPIRED_PAST_DATE = getRelativeDateYmd(-2);
+
 const mockAppointments = [
   {
     id: 'op-booking-uuid-1',
@@ -20,7 +33,7 @@ const mockAppointments = [
     doctorAvatar: null,
     departmentName: 'Cardiology',
     diseaseName: 'Chest Pain',
-    date: '2026-11-20',
+    date: UPCOMING_DATE_OP,
     timeSlot: '10:30 AM',
     status: 'WAITING',
     opType: 'Normal',
@@ -82,7 +95,7 @@ describe('MyBookings Page (Real Database Workflow)', () => {
     expect(screen.getByText('Senior Cardiologist')).toBeDefined();
     expect(screen.getByText('Chest Pain')).toBeDefined();
     expect(screen.getByText('10:30 AM')).toBeDefined();
-    expect(screen.getByText('2026-11-20')).toBeDefined();
+    expect(screen.getByText(UPCOMING_DATE_OP)).toBeDefined();
     expect(screen.getByText('Waiting in Queue')).toBeDefined();
   });
 
@@ -186,7 +199,7 @@ describe('BookingDetails Page (Real Database Fetch)', () => {
 
     expect(screen.getByText('Apollo Hospitals')).toBeDefined();
     expect(screen.getByText('10:30 AM')).toBeDefined();
-    expect(screen.getByText('2026-11-20')).toBeDefined();
+    expect(screen.getByText(UPCOMING_DATE_OP)).toBeDefined();
     expect(screen.getByText('₹500')).toBeDefined();
     expect(screen.getByText('op-booking-uuid-1')).toBeDefined();
     expect(screen.getByText(/Routine checkup/i)).toBeDefined();
@@ -292,7 +305,7 @@ describe('BookingDetails Page (Real Database Fetch)', () => {
         patientPhone: '9876543210',
         patientAge: 74,
         patientGender: 'Female',
-        date: '2026-11-28',
+        date: UPCOMING_DATE_NURSE_1,
         timeSlot: 'Day Shift (08:00 AM - 08:00 PM)',
         duration: '12 Hours',
         address: 'Villa 12, Palm Meadows',
@@ -351,7 +364,7 @@ describe('BookingDetails Page (Real Database Fetch)', () => {
           nurseName: 'Sister Grace',
           patientName: 'Anil Kumar',
           patientPhone: '9876543210',
-          date: '2026-11-25',
+          date: UPCOMING_DATE_NURSE_1,
           timeSlot: 'Morning Shift',
           address: 'Flat 401, Lotus Towers',
           status: 'ASSIGNED',
@@ -405,7 +418,7 @@ describe('BookingDetails Page (Real Database Fetch)', () => {
         nurseName: 'Nurse James',
         patientName: 'Kavita Patel',
         patientPhone: '9988776655',
-        date: '2026-11-26',
+        date: UPCOMING_DATE_NURSE_2,
         timeSlot: 'Evening Shift',
         address: 'Sector 5, Green Park',
         status: 'IN_PROGRESS',
@@ -439,5 +452,112 @@ describe('BookingDetails Page (Real Database Fetch)', () => {
     await waitFor(() => {
       expect(updateSpy).toHaveBeenCalledWith('nursing-booking-uuid-202', 'COMPLETED');
     });
+  });
+
+  it('moves expired uncompleted bookings to Past as Not Completed / No Show, hides video physical address, and renders Maps button on OP bookings', async () => {
+    vi.spyOn(opAppointmentApi, 'fetchMyAppointments').mockResolvedValueOnce({
+      success: true,
+      data: [
+        {
+          id: 'expired-video-uuid',
+          appointmentId: 'expired-video-uuid',
+          hospitalId: 'hosp-sm',
+          hospitalName: 'SM HOSPITAL',
+          hospitalAddress: 'Plot 42, Health City, Road No 1',
+          doctorId: 'doc-20',
+          doctorName: 'Dr. Doctor20',
+          doctorDesignation: 'Consultant - General Medicine',
+          departmentName: 'General Medicine',
+          diseaseName: 'cold',
+          date: EXPIRED_PAST_DATE,
+          timeSlot: '02:15 PM',
+          status: 'WAITING',
+          opType: 'Video Consultation',
+          fee: 300,
+          createdAt: new Date().toISOString(),
+        } as any,
+        {
+          id: 'active-op-uuid',
+          appointmentId: 'active-op-uuid',
+          hospitalId: 'hosp-sm',
+          hospitalName: 'SM HOSPITAL',
+          hospitalAddress: 'Plot 42, Health City, Road No 1',
+          hospitalLatitude: 13.6288,
+          hospitalLongitude: 79.4192,
+          doctorId: 'doc-5',
+          doctorName: 'Dr. Doctor5',
+          departmentName: 'General Medicine',
+          date: UPCOMING_DATE_OP,
+          timeSlot: '10:45 AM',
+          status: 'WAITING',
+          opType: 'Normal',
+          fee: 300,
+          createdAt: new Date().toISOString(),
+        } as any,
+      ],
+    });
+    vi.spyOn(labBookingApi, 'getMyLabBookings').mockResolvedValueOnce({ success: true, data: [] });
+    vi.spyOn(homeNursingApi, 'getMyBookings').mockResolvedValueOnce({ success: true, data: [] });
+
+    render(<MyBookings />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Dr. Doctor5')).toBeDefined();
+    });
+
+    // Expired video consultation is NOT in Upcoming
+    expect(screen.queryByText('Dr. Doctor20')).toBeNull();
+
+    // Active OP consultation HAS a Maps link pointing to Google Maps coordinates
+    const opMapsLink = screen.getByRole('link', { name: /Open Plot 42, Health City, Road No 1 in Maps/i });
+    expect(opMapsLink.getAttribute('href')).toContain('https://www.google.com/maps/search/?api=1&query=13.6288%2C79.4192');
+
+    // Switch to Past tab: expired booking appears as Not Completed / No Show WITHOUT physical address
+    fireEvent.click(screen.getByRole('button', { name: /Past/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Dr. Doctor20')).toBeDefined();
+    });
+    expect(screen.getByText('Not Completed / No Show')).toBeDefined();
+    expect(screen.getByText('Online Video Consultation')).toBeDefined();
+    expect(screen.queryByText('Plot 42, Health City, Road No 1')).toBeNull();
+  });
+
+  it('shows Not Completed / No Show and hides physical address and Join button in BookingDetails for expired video consultations', async () => {
+    vi.spyOn(opAppointmentApi, 'fetchAppointmentDetails').mockResolvedValueOnce({
+      success: true,
+      data: {
+        id: 'expired-video-details-uuid',
+        appointmentId: 'expired-video-details-uuid',
+        hospitalId: 'hosp-sm',
+        hospitalName: 'SM HOSPITAL',
+        hospitalAddress: 'Plot 42, Health City, Road No 1',
+        doctorId: 'doc-20',
+        doctorName: 'Dr. Doctor20',
+        departmentName: 'General Medicine',
+        date: EXPIRED_PAST_DATE,
+        timeSlot: '02:15 PM',
+        status: 'WAITING',
+        opType: 'Video Consultation',
+        fee: 300,
+        createdAt: new Date().toISOString(),
+      } as any,
+    });
+
+    render(
+      <Routes>
+        <Route path="/booking/:id" element={<BookingDetails />} />
+      </Routes>,
+      { initialEntries: ['/booking/expired-video-details-uuid'] }
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Dr. Doctor20')).toBeDefined();
+    });
+
+    expect(screen.getAllByText('Not Completed / No Show').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Plot 42, Health City, Road No 1')).toBeNull();
+    expect(screen.queryByText('Join Video Consultation')).toBeNull();
+    expect(screen.queryByRole('link', { name: /Maps/i })).toBeNull();
   });
 });

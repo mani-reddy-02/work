@@ -58,6 +58,9 @@ export interface DoctorRecord {
   hospitalId: string;
   hospitalName: string;
   hospitalAddress?: string;
+  hospitalFullAddress?: string;
+  hospitalLatitude?: number | null;
+  hospitalLongitude?: number | null;
   hospitalPhone?: string;
   hospitalCity?: string;
   departmentId?: string;
@@ -139,6 +142,9 @@ export interface OpBookingRecord {
   hospitalId: string;
   hospitalName: string;
   hospitalAddress?: string;
+  hospitalFullAddress?: string;
+  hospitalLatitude?: number | null;
+  hospitalLongitude?: number | null;
   doctorId: string;
   doctorName: string;
   doctorDesignation?: string;
@@ -195,6 +201,7 @@ export const opAppointmentApi = {
       conditions: DiseaseCondition[];
       general: DiseaseCondition[];
       advanced: DiseaseCondition[];
+      sexual?: DiseaseCondition[];
       categorical: CategoricalSpecialty[];
     };
     error?: string;

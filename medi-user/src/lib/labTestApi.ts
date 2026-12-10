@@ -89,6 +89,8 @@ export interface LabBookingRecord {
   laboratoryId: string;
   laboratoryName: string;
   laboratoryAddress: string;
+  hospitalLatitude?: number | null;
+  hospitalLongitude?: number | null;
   laboratoryPhone?: string;
   hospitalId?: string;
   patientName: string;

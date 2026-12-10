@@ -810,7 +810,7 @@ export const getMyNursingBookings = async (req: Request, res: Response, next: Ne
     const hospitalIds = Array.from(new Set(bookings.map((b) => b.hospitalId)));
     const hospitals = await prisma.hospital.findMany({
       where: { id: { in: hospitalIds } },
-      select: { id: true, name: true, city: true, addressLine1: true, contactPhone: true },
+      select: { id: true, name: true, city: true, addressLine1: true, contactPhone: true, latitude: true, longitude: true },
     });
     const hospitalMap = new Map(hospitals.map((h) => [h.id, h]));
 
@@ -835,6 +835,9 @@ export const getMyNursingBookings = async (req: Request, res: Response, next: Ne
         hospitalId: b.hospitalId,
         hospitalName: h?.name || 'Registered Hospital',
         hospitalLocation: h?.city || 'Hyderabad',
+        hospitalAddress: h?.addressLine1 || '',
+        hospitalLatitude: h?.latitude ?? null,
+        hospitalLongitude: h?.longitude ?? null,
         hospitalPhone: h?.contactPhone || '',
         nurseName: n ? n.name : null,
         nurseDesignation: n ? n.designation : null,
@@ -905,7 +908,7 @@ export const getNursingBookingById = async (req: Request, res: Response, next: N
 
     const hospital = await prisma.hospital.findUnique({
       where: { id: booking.hospitalId },
-      select: { id: true, name: true, city: true, area: true, addressLine1: true, contactPhone: true, logoUrl: true },
+      select: { id: true, name: true, city: true, area: true, addressLine1: true, contactPhone: true, logoUrl: true, latitude: true, longitude: true },
     });
 
     const nurse = booking.nurseId
@@ -929,6 +932,8 @@ export const getNursingBookingById = async (req: Request, res: Response, next: N
         hospitalName: hospital?.name || 'Registered Hospital',
         hospitalAddress: hospital?.addressLine1 || '',
         hospitalLocation: [hospital?.area, hospital?.city].filter(Boolean).join(', ') || 'Hyderabad',
+        hospitalLatitude: hospital?.latitude ?? null,
+        hospitalLongitude: hospital?.longitude ?? null,
         hospitalPhone: hospital?.contactPhone || '',
         nurseName: nurse ? nurse.name : null,
         nurseDesignation: nurse ? nurse.designation : null,

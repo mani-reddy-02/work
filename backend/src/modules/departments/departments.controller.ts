@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../config/prisma';
 import { Role, Prisma } from '@prisma/client';
 import { calculateHaversineDistanceKm, formatDistanceText, parseGeoParams, getEffectiveCoordinates } from '../../utils/geo';
+import { parseConsultationMode, buildConsultationHospitalFilter } from '../../utils/consultationFilter';
 import { enforceHospitalAccess } from '../../utils/tenantAuth';
 import { processIconUpload } from '../../utils/iconUpload';
 
@@ -14,11 +15,7 @@ export const getDepartments = async (req: Request, res: Response, next: NextFunc
     const hospitalIdQuery = typeof req.query.hospitalId === 'string' ? req.query.hospitalId.trim() : '';
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const hasDoctors = req.query.hasDoctors === 'true';
-    const consultationType = typeof req.query.consultationType === 'string'
-      ? req.query.consultationType.trim().toLowerCase()
-      : (typeof req.query.type === 'string' ? req.query.type.trim().toLowerCase() : '');
-    const isVideo = consultationType === 'video' || consultationType === 'video_consultation' || consultationType === 'video-consult' || consultationType === 'doctor';
-    const isOp = consultationType === 'op' || consultationType === 'hospital-op' || consultationType === 'normal';
+    const { isVideo, isOp } = parseConsultationMode(req.query.consultationType ?? req.query.type);
 
     const hospitalId = hospitalIdQuery || req.user?.hospitalId;
     const isPublicDiscovery = !req.user?.hospitalId;
@@ -32,14 +29,6 @@ export const getDepartments = async (req: Request, res: Response, next: NextFunc
         { inactiveUntil: { lte: now } }
       ]
     };
-    if (isVideo) {
-      doctorCondition.doctorSchedules = {
-        some: {
-          isAvailable: true,
-          videoStartTime: { not: null }
-        }
-      };
-    }
 
     const whereClause: any = {
       isActive: true
@@ -59,22 +48,9 @@ export const getDepartments = async (req: Request, res: Response, next: NextFunc
       whereClause.hospital = {
         ...(whereClause.hospital || {}),
         verificationStatus: 'APPROVED',
-        cancelledAt: null
+        cancelledAt: null,
+        ...buildConsultationHospitalFilter(isVideo, isOp),
       };
-
-      if (isVideo) {
-        whereClause.hospital.OR = [
-          { services: { has: 'video_consultation' } },
-          { services: { isEmpty: true } },
-          { businessType: 'HOSPITAL' }
-        ];
-      } else if (isOp) {
-        whereClause.hospital.OR = [
-          { services: { has: 'op_consultation' } },
-          { services: { isEmpty: true } },
-          { businessType: 'HOSPITAL' }
-        ];
-      }
 
       whereClause.users = {
         some: doctorCondition
@@ -308,10 +284,7 @@ export const getDepartmentById = async (req: Request, res: Response, next: NextF
 export const getDepartmentDoctors = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
-    const consultationType = typeof req.query.consultationType === 'string'
-      ? req.query.consultationType.trim().toLowerCase()
-      : (typeof req.query.type === 'string' ? req.query.type.trim().toLowerCase() : '');
-    const isVideo = consultationType === 'video' || consultationType === 'video_consultation' || consultationType === 'video-consult' || consultationType === 'doctor';
+    const { isVideo, isOp } = parseConsultationMode(req.query.consultationType ?? req.query.type);
     const departmentNameQuery = typeof req.query.departmentName === 'string' ? req.query.departmentName.trim() : '';
     const hospitalIdQuery = typeof req.query.hospitalId === 'string' ? req.query.hospitalId.trim() : '';
 
@@ -385,33 +358,11 @@ export const getDepartmentDoctors = async (req: Request, res: Response, next: Ne
       whereClause.hospitalId = hospitalIdQuery;
     }
 
-    if (isVideo) {
-      whereClause.hospital = {
-        ...(whereClause.hospital || {}),
-        services: { has: 'video_consultation' },
-        cancelledAt: null
-      };
-      whereClause.doctorSchedules = {
-        some: {
-          isAvailable: true,
-          videoStartTime: { not: null }
-        }
-      };
-    } else if (consultationType === 'op' || consultationType === 'hospital-op' || consultationType === 'normal') {
-      whereClause.hospital = {
-        ...(whereClause.hospital || {}),
-        OR: [
-          { services: { has: 'op_consultation' } },
-          { services: { isEmpty: true } }
-        ],
-        cancelledAt: null
-      };
-    } else {
-      whereClause.hospital = {
-        ...(whereClause.hospital || {}),
-        cancelledAt: null
-      };
-    }
+    whereClause.hospital = {
+      ...(whereClause.hospital || {}),
+      cancelledAt: null,
+      ...buildConsultationHospitalFilter(isVideo, isOp),
+    };
 
     const geo = parseGeoParams(req.query);
 

@@ -369,7 +369,7 @@ export function PrivacyPolicy() {
                     +91 8331045500
                   </a>
                 </p>
-                <p><strong>Headquarters:</strong> Hyderabad, Telangana, India</p>
+                <p><strong>Headquarters:</strong> MS NAGAR, Yemmiganur, Kurnool, Kurnool- 518360, Andhra Pradesh</p>
                 <p className="text-xs text-muted pt-2 border-t border-border">
                   Grievance SLA: Privacy inquiries, access audits, and partner data requests are acknowledged within 24–48 hours and resolved within 30 days.
                 </p>

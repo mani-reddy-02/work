@@ -425,7 +425,7 @@ export default function PrivacyPolicy() {
                 <p><strong>Entity:</strong> MediQuee Healthcare Solutions Pvt. Ltd.</p>
                 <p><strong>Email Address:</strong> <a href="mailto:mediqueetech@gmail.com" className="text-blue-600 font-bold hover:underline">mediqueetech@gmail.com</a> / <a href="mailto:mediqueetech@gmail.com" className="text-blue-600 font-bold hover:underline">mediqueetech@gmail.com</a></p>
                 <p><strong>Support Telephone:</strong> <a href="tel:8331045500" className="text-blue-600 font-bold hover:underline">+91 8331045500</a></p>
-                <p><strong>Headquarters:</strong> Hyderabad, Telangana, India</p>
+                <p><strong>Headquarters:</strong> MS NAGAR, Yemmiganur, Kurnool, Kurnool- 518360, Andhra Pradesh</p>
                 <div className="pt-2 border-t border-slate-200 text-slate-500 text-xs">
                   SLA Commitment: All grievances, deletion requests, or privacy inquiries are acknowledged within 24–48 hours and resolved within a maximum of 30 days.
                 </div>

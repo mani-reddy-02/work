@@ -110,6 +110,7 @@ const Specialties = () => {
   const [activeTab, setActiveTab] = useState<'general' | 'advanced'>('general');
   const [showAllGeneral, setShowAllGeneral] = useState(false);
   const [showAllAdvanced, setShowAllAdvanced] = useState(false);
+  const [showAllSexual, setShowAllSexual] = useState(false);
   const [showAllCategorical, setShowAllCategorical] = useState(false);
   const [showAllRegardlessOfDistance, setShowAllRegardlessOfDistance] = useState(false);
 
@@ -117,6 +118,7 @@ const Specialties = () => {
   const [diseasesList, setDiseasesList] = useState({
     general: [] as any[],
     advanced: [] as any[],
+    sexual: [] as any[],
     categorical: [] as any[],
     raw: [] as any[]
   });
@@ -275,19 +277,24 @@ const Specialties = () => {
     }).then((res) => {
       if (mounted) {
         if (res.success && res.data) {
-          const general = (res.data.general || []).map((d: any, idx: number) => ({
+          const mapConditionCard = (d: any, idx: number, icon: any, bgs: string[]) => ({
             ...d,
-            icon: Activity,
+            icon,
             image: getDiseaseIconUrl(d.name, d.icon),
-            bg: ['bg-red-50', 'bg-blue-50', 'bg-emerald-50', 'bg-purple-50', 'bg-amber-50'][idx % 5]
-          }));
+            bg: bgs[idx % bgs.length],
+          });
 
-          const advanced = (res.data.advanced || []).map((d: any, idx: number) => ({
-            ...d,
-            icon: ShieldCheck,
-            image: getDiseaseIconUrl(d.name, d.icon),
-            bg: ['bg-pink-50', 'bg-blue-50', 'bg-orange-50', 'bg-fuchsia-50', 'bg-rose-50'][idx % 5]
-          }));
+          const general = (res.data.general || []).map((d: any, idx: number) =>
+            mapConditionCard(d, idx, Activity, ['bg-red-50', 'bg-blue-50', 'bg-emerald-50', 'bg-purple-50', 'bg-amber-50'])
+          );
+
+          const advanced = (res.data.advanced || []).map((d: any, idx: number) =>
+            mapConditionCard(d, idx, ShieldCheck, ['bg-pink-50', 'bg-blue-50', 'bg-orange-50', 'bg-fuchsia-50', 'bg-rose-50'])
+          );
+
+          const sexual = (res.data.sexual || []).map((d: any, idx: number) =>
+            mapConditionCard(d, idx, ShieldCheck, ['bg-rose-50', 'bg-purple-50', 'bg-indigo-50', 'bg-pink-50', 'bg-amber-50'])
+          );
 
           const categorical = (res.data.categorical || []).map((s: any, idx: number) => ({
             ...s,
@@ -300,6 +307,7 @@ const Specialties = () => {
           setDiseasesList({
             general,
             advanced,
+            sexual,
             categorical,
             raw: res.data.conditions || []
           });
@@ -307,6 +315,7 @@ const Specialties = () => {
           setDiseasesList({
             general: [],
             advanced: [],
+            sexual: [],
             categorical: [],
             raw: []
           });
@@ -318,6 +327,7 @@ const Specialties = () => {
         setDiseasesList({
           general: [],
           advanced: [],
+          sexual: [],
           categorical: [],
           raw: []
         });
@@ -725,6 +735,7 @@ const Specialties = () => {
 
     let filteredGeneral = diseasesList.general;
     let filteredAdvanced = diseasesList.advanced;
+    let filteredSexual = diseasesList.sexual;
     let filteredCategorical = diseasesList.categorical;
 
     if (query) {
@@ -732,6 +743,9 @@ const Specialties = () => {
         (d?.name || (d as any)?.title || '').toLowerCase().includes(query)
       );
       filteredAdvanced = diseasesList.advanced.filter(d =>
+        (d?.name || (d as any)?.title || '').toLowerCase().includes(query)
+      );
+      filteredSexual = diseasesList.sexual.filter(d =>
         (d?.name || (d as any)?.title || '').toLowerCase().includes(query)
       );
       filteredCategorical = diseasesList.categorical.filter(d =>
@@ -743,9 +757,43 @@ const Specialties = () => {
     const currentList = activeTab === 'general' ? filteredGeneral : filteredAdvanced;
     const isExpanded = activeTab === 'general' ? showAllGeneral : showAllAdvanced;
     const displayedItems = isExpanded || query ? currentList : currentList.slice(0, 8);
+    const displayedSexual = showAllSexual || query ? filteredSexual : filteredSexual.slice(0, 8);
     const displayedCategorical = showAllCategorical || query ? filteredCategorical : filteredCategorical.slice(0, 4);
 
-    const hasResults = filteredGeneral.length > 0 || filteredAdvanced.length > 0 || filteredCategorical.length > 0;
+    const hasResults = filteredGeneral.length > 0 || filteredAdvanced.length > 0 || filteredSexual.length > 0 || filteredCategorical.length > 0;
+
+    const renderDiseaseTileGrid = (items: any[]) => (
+      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10 gap-3 sm:gap-4">
+        {items.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => handleDiseaseSelect(item)}
+            className="bg-white rounded-2xl p-2.5 sm:p-3 border border-slate-100/80 shadow-2xs hover:shadow-md hover:border-blue-200 hover:-translate-y-0.5 active:translate-y-0 transition-all cursor-pointer flex flex-col items-center justify-center text-center group w-full focus:outline-none focus:ring-2 focus:ring-blue-400"
+          >
+            <div className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full ${item.bg || 'bg-slate-50'} flex items-center justify-center mb-2.5 p-2 shadow-2xs group-hover:scale-105 transition-transform overflow-hidden`}>
+              {item.image ? (
+                <img
+                  src={item.image}
+                  alt={item.name}
+                  className="w-full h-full object-contain mix-blend-multiply"
+                  onError={(e) => {
+                    const target = e.target as HTMLImageElement;
+                    target.onerror = null;
+                    target.src = '/optimized/Blood Test.webp';
+                  }}
+                />
+              ) : (
+                <Activity className="w-6 h-6 text-blue-600" />
+              )}
+            </div>
+            <span className="text-[12px] sm:text-[13px] font-bold text-slate-800 group-hover:text-blue-600 transition-colors leading-tight line-clamp-2">
+              {item.name}
+            </span>
+          </button>
+        ))}
+      </div>
+    );
 
     return (
       <div className="w-full space-y-6">
@@ -890,36 +938,7 @@ const Specialties = () => {
               {/* Responsive diseases grid */}
               <div className="p-4 sm:p-6 lg:p-8">
                 {displayedItems.length > 0 ? (
-                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10 gap-3 sm:gap-4">
-                    {displayedItems.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => handleDiseaseSelect(item)}
-                        className="bg-white rounded-2xl p-2.5 sm:p-3 border border-slate-100/80 shadow-2xs hover:shadow-md hover:border-blue-200 hover:-translate-y-0.5 active:translate-y-0 transition-all cursor-pointer flex flex-col items-center justify-center text-center group w-full focus:outline-none focus:ring-2 focus:ring-blue-400"
-                      >
-                        <div className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full ${item.bg || 'bg-slate-50'} flex items-center justify-center mb-2.5 p-2 shadow-2xs group-hover:scale-105 transition-transform overflow-hidden`}>
-                          {item.image ? (
-                            <img
-                              src={item.image}
-                              alt={item.name}
-                              className="w-full h-full object-contain mix-blend-multiply"
-                              onError={(e) => {
-                                const target = e.target as HTMLImageElement;
-                                target.onerror = null;
-                                target.src = '/optimized/Blood Test.webp';
-                              }}
-                            />
-                          ) : (
-                            <Activity className="w-6 h-6 text-blue-600" />
-                          )}
-                        </div>
-                        <span className="text-[12px] sm:text-[13px] font-bold text-slate-800 group-hover:text-blue-600 transition-colors leading-tight line-clamp-2">
-                          {item.name}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
+                  renderDiseaseTileGrid(displayedItems)
                 ) : (
                   <div className="text-center py-8 text-slate-400 text-xs">
                     No conditions found in this category.
@@ -940,6 +959,36 @@ const Specialties = () => {
                 )}
               </div>
             </div>
+
+            {/* Sexual Diseases Section (strictly location & consultation-type filtered like other diseases) */}
+            {displayedSexual.length > 0 && (
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-4">
+                  <h2 className="text-lg sm:text-xl md:text-2xl font-extrabold text-slate-900">
+                    Sexual Diseases
+                  </h2>
+                  <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-100">
+                    Confidential Care
+                  </span>
+                </div>
+
+                <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-100 shadow-sm p-4 sm:p-6 lg:p-8">
+                  {renderDiseaseTileGrid(displayedSexual)}
+
+                  {!query && filteredSexual.length > 8 && (
+                    <div className="mt-6 mb-1 flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => setShowAllSexual(!showAllSexual)}
+                        className="text-[14px] font-bold text-blue-600 hover:text-blue-700 hover:underline transition-colors flex items-center justify-center gap-1 cursor-pointer py-1.5 px-4 rounded-xl hover:bg-blue-50"
+                      >
+                        {showAllSexual ? 'Show Less ↑' : 'See More Diseases →'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Categorical Diseases Section */}
             {displayedCategorical.length > 0 && (

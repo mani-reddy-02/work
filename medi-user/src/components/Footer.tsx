@@ -68,7 +68,7 @@ export default function Footer() {
               </a>
               <div className="flex items-start gap-2 text-slate-500">
                 <MapPin className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                <span>Andhra Pradesh &amp; Telangana, India</span>
+                <span>MS NAGAR, Yemmiganur, Kurnool, Kurnool- 518360, Andhra Pradesh</span>
               </div>
             </div>
           </div>

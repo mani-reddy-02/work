@@ -431,7 +431,10 @@ const Home = () => {
         "email": "mediqueetech@gmail.com",
         "address": {
           "@type": "PostalAddress",
-          "addressRegion": "Andhra Pradesh & Telangana",
+          "streetAddress": "MS NAGAR, Yemmiganur",
+          "addressLocality": "Yemmiganur, Kurnool",
+          "addressRegion": "Andhra Pradesh",
+          "postalCode": "518360",
           "addressCountry": "IN"
         },
         "areaServed": {

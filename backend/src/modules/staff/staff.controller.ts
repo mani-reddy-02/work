@@ -8,8 +8,8 @@ import crypto from 'crypto';
 import { sendNotification } from '../notifications/notifications.service';
 import { storageService } from '../../services/storage.service';
 import { getServerPlatformSettings } from '../admin/admin-settings.controller';
-
 import { checkAndExpireDoctorOverrides } from '../doctors/doctor-override.service';
+import { processAvatarUpload } from '../../utils/iconUpload';
 
 const UPLOADS_LICENSES_DIR = path.join(process.cwd(), 'uploads/licenses');
 if (!fs.existsSync(UPLOADS_LICENSES_DIR)) {
@@ -141,6 +141,8 @@ export const createStaff = async (req: Request, res: Response, next: NextFunctio
       ? (isHospitalApproved && hasLicenseCredentials && !requireSuperAdminDoctorReview)
       : true;
 
+    const resolvedAvatar = await processAvatarUpload(avatar);
+
     const user = await prisma.user.create({
       data: {
         name,
@@ -150,7 +152,7 @@ export const createStaff = async (req: Request, res: Response, next: NextFunctio
         role: role as Role,
         active: isDoctorActive,
         designation: designation || (role === 'DOCTOR' && deptName ? `Consultant - ${deptName}` : null),
-        avatar: avatar || null,
+        avatar: resolvedAvatar ?? null,
         hospitalId, // ALWAYS from the authenticated admin, NEVER from the request
         departmentId: departmentId || null,
         experienceYears: experienceYears !== undefined && experienceYears !== null ? Number(experienceYears) : null,
@@ -251,6 +253,8 @@ export const updateStaff = async (req: Request, res: Response, next: NextFunctio
       }
     }
 
+    const resolvedAvatar = await processAvatarUpload(avatar);
+
     const updated = await prisma.user.update({
       where: { id: id as string },
       data: {
@@ -258,7 +262,7 @@ export const updateStaff = async (req: Request, res: Response, next: NextFunctio
         ...(phone !== undefined && { phone }),
         ...(designation !== undefined && { designation }),
         ...(active !== undefined && { active }),
-        ...(avatar !== undefined && { avatar }),
+        ...(resolvedAvatar !== undefined && { avatar: resolvedAvatar }),
         ...(departmentId !== undefined && { departmentId: departmentId || null }),
         ...(experienceYears !== undefined && { experienceYears: experienceYears === null ? null : Number(experienceYears) }),
         ...(licenseNumber !== undefined && { licenseNumber }),

@@ -1,6 +1,6 @@
 import { Bell, MapPin, Menu, Search, X, LocateFixed, Loader2, CheckCircle2, AlertCircle, Compass, ChevronDown } from 'lucide-react';
 import { cn } from '../lib/utils';
-import { useLocation, Link } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useNotifications } from '../lib/notifications';
 import { useUIStore } from '../lib/uiStore';
 import { useProfile } from '../lib/profile';
@@ -16,9 +16,6 @@ const RADIUS_OPTIONS = [
 ];
 
 const AppHeader = ({ className }: { className?: string }) => {
-  const location = useLocation();
-  const isHome = location.pathname === '/';
-  
   const { profile } = useProfile();
   const { language, setLanguage } = usePreferences();
   const { unreadCount } = useNotifications();
@@ -65,9 +62,7 @@ const AppHeader = ({ className }: { className?: string }) => {
           )}
 
           <div className={cn(
-            isHome 
-              ? "static translate-x-0 flex items-center gap-2" 
-              : "absolute left-1/2 -translate-x-1/2 md:static md:translate-x-0 flex items-center gap-2",
+            "flex items-center gap-2",
             isDesktopSidebarOpen && "md:hidden"
           )}>
             <Link to="/" className="flex items-center">

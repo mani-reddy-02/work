@@ -3,10 +3,10 @@ import { prisma } from '../../config/prisma';
 import { z } from 'zod';
 import { Role } from '@prisma/client';
 import { sendNotification } from '../notifications/notifications.service';
-import { processIconUpload } from '../../utils/iconUpload';
+import { processIconUploadToStorage } from '../../utils/iconUpload';
 
-export function processInsuranceIcon(iconData: string | undefined | null): string | undefined {
-  return processIconUpload(iconData, { prefix: 'insurance' });
+export async function processInsuranceIcon(iconData: string | undefined | null): Promise<string | null | undefined> {
+  return processIconUploadToStorage(iconData, { prefix: 'insurance', bucket: 'icons' });
 }
 
 const urlRegex = /^https?:\/\/.+/i;
@@ -178,12 +178,12 @@ export const createInsurance = async (req: Request, res: Response, next: NextFun
       });
     }
 
-    const processedIcon = processInsuranceIcon(icon);
+    const processedIcon = await processInsuranceIcon(icon);
 
     const insurance = await prisma.insurance.create({
       data: {
         title,
-        icon: processedIcon || null,
+        icon: processedIcon ?? null,
         description,
         successRate,
         applicationUrl,
@@ -247,7 +247,7 @@ export const updateInsurance = async (req: Request, res: Response, next: NextFun
 
     let processedIcon = existing.icon;
     if (icon !== undefined) {
-      processedIcon = processInsuranceIcon(icon) || null;
+      processedIcon = (await processInsuranceIcon(icon)) ?? null;
     }
 
     const updated = await prisma.insurance.update({

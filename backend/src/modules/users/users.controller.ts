@@ -3,6 +3,7 @@ import { prisma } from '../../config/prisma';
 import bcrypt from 'bcryptjs';
 import { Role } from '@prisma/client';
 import { buildPhoneVariants, isSamePhoneNumber } from '../../utils/phone';
+import { processAvatarUpload } from '../../utils/iconUpload';
 
 export const getMe = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -234,6 +235,8 @@ export const updateMe = async (req: Request, res: Response, next: NextFunction) 
       }
     }
 
+    const resolvedAvatar = await processAvatarUpload(avatar);
+
     const updatedUser = await prisma.user.update({
       where: { id: userId },
       data: {
@@ -242,7 +245,7 @@ export const updateMe = async (req: Request, res: Response, next: NextFunction) 
         ...(phone !== undefined && { phone: trimmedPhone || null }),
         ...(dob !== undefined && { dob }),
         ...(gender !== undefined && { gender }),
-        ...(avatar !== undefined && { avatar }),
+        ...(resolvedAvatar !== undefined && { avatar: resolvedAvatar }),
         ...(designation !== undefined && { designation }),
         ...(address !== undefined && { address }),
         ...(canEditClinicalFields && licenseNumber !== undefined && { licenseNumber }),

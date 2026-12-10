@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
+import i18n from './i18n';
 
 type Language = 'en' | 'te';
 type FontSize = 'small' | 'medium' | 'large';
@@ -53,12 +54,10 @@ export const PreferencesProvider = ({ children }: { children: ReactNode }) => {
       html.classList.add('font-default');
     }
 
-    // Sync initial language with i18next
-    import('./i18n').then(m => {
-      if (m.default.language !== preferences.language) {
-        m.default.changeLanguage(preferences.language);
-      }
-    });
+    // Sync language with i18next immediately
+    if (i18n.language !== preferences.language) {
+      void i18n.changeLanguage(preferences.language);
+    }
 
   }, [preferences]);
 

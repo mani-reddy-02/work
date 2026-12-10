@@ -172,4 +172,36 @@ describe('InsuranceList Component', () => {
 
     localStorage.removeItem('mediquee_token');
   });
+
+  test('renders uploaded photo when provided and falls back cleanly on image error', async () => {
+    const uploadedPlans = [
+      {
+        id: 'plan-photo',
+        title: 'Star Family Floater',
+        icon: 'https://cdn.example.test/storage/v1/object/public/icons/star-logo.jpg',
+        description: 'Cashless family coverage across 14,000 hospitals.',
+        successRate: 96,
+        applicationUrl: 'https://starhealth.in/floater',
+        isActive: true,
+      },
+    ];
+
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => {
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ success: true, data: uploadedPlans }),
+      });
+    }));
+
+    render(<InsuranceList />);
+
+    const img = await screen.findByAltText('Star Family Floater');
+    expect(img).toHaveAttribute('src', 'https://cdn.example.test/storage/v1/object/public/icons/star-logo.jpg');
+
+    // Simulate broken CDN/image load: img removes itself and swaps cleanly to vector fallback
+    fireEvent.error(img);
+    await waitFor(() => {
+      expect(screen.queryByAltText('Star Family Floater')).not.toBeInTheDocument();
+    });
+  });
 });

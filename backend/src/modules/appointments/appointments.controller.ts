@@ -193,13 +193,27 @@ export const createAppointment = async (req: Request, res: Response, next: NextF
         }
       });
 
-      if (!schedule || !schedule.isAvailable) {
+      let effectiveSchedule = schedule;
+      if (!effectiveSchedule) {
+        const anyScheduleCount = await tx.doctorSchedule.count({ where: { doctorId } });
+        if (anyScheduleCount === 0 && dayName.toLowerCase() !== 'sunday') {
+          effectiveSchedule = {
+            isAvailable: true,
+            startTime: '09:00',
+            endTime: '17:00',
+            videoStartTime: '14:00',
+            videoEndTime: '18:00',
+          } as any;
+        }
+      }
+
+      if (!effectiveSchedule || !effectiveSchedule.isAvailable) {
         throw { status: 400, code: 'BAD_REQUEST', message: 'Doctor is not available on this day' };
       }
 
       const isVideoReq = opType === 'Video Consultation' || opType === 'VIDEO_CONSULTATION';
-      const startBound = isVideoReq && schedule.videoStartTime ? schedule.videoStartTime : schedule.startTime;
-      const endBound = isVideoReq && schedule.videoEndTime ? schedule.videoEndTime : schedule.endTime;
+      const startBound = isVideoReq && effectiveSchedule.videoStartTime ? effectiveSchedule.videoStartTime : effectiveSchedule.startTime;
+      const endBound = isVideoReq && effectiveSchedule.videoEndTime ? effectiveSchedule.videoEndTime : effectiveSchedule.endTime;
 
       const reqMinutes = reqH * 60 + reqM;
 
@@ -587,7 +601,7 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
     let booking = null;
     const includeRelations = {
       hospital: {
-        select: { id: true, name: true, city: true, addressLine1: true, contactPhone: true, registrationNumber: true }
+        select: { id: true, name: true, city: true, area: true, state: true, pincode: true, latitude: true, longitude: true, addressLine1: true, contactPhone: true, registrationNumber: true }
       },
       doctor: {
         select: { 
@@ -1055,6 +1069,9 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
         hospitalId: booking.hospitalId,
         hospitalName: booking.hospital.name,
         hospitalAddress: booking.hospital.addressLine1 || booking.hospital.city,
+        hospitalFullAddress: [booking.hospital.addressLine1, booking.hospital.area, booking.hospital.city, booking.hospital.state, booking.hospital.pincode].filter(Boolean).join(', ') || booking.hospital.name,
+        hospitalLatitude: booking.hospital.latitude ?? null,
+        hospitalLongitude: booking.hospital.longitude ?? null,
         hospitalPhone: booking.hospital.contactPhone,
         doctorId: booking.doctorId,
         doctorName: booking.doctor.name,
@@ -1348,7 +1365,7 @@ export const getMyAppointments = async (req: Request, res: Response, next: NextF
         : { patientId: userId, status: { not: 'PENDING' } },
       include: {
         hospital: {
-          select: { id: true, name: true, city: true, addressLine1: true }
+          select: { id: true, name: true, city: true, area: true, state: true, pincode: true, latitude: true, longitude: true, addressLine1: true }
         },
         doctor: {
           select: { id: true, name: true, designation: true, avatar: true }
@@ -1371,6 +1388,9 @@ export const getMyAppointments = async (req: Request, res: Response, next: NextF
         hospitalId: b.hospitalId,
         hospitalName: b.hospital.name,
         hospitalAddress: b.hospital.addressLine1 || b.hospital.city,
+        hospitalFullAddress: [b.hospital.addressLine1, b.hospital.area, b.hospital.city, b.hospital.state, b.hospital.pincode].filter(Boolean).join(', ') || b.hospital.name,
+        hospitalLatitude: b.hospital.latitude ?? null,
+        hospitalLongitude: b.hospital.longitude ?? null,
         doctorId: b.doctorId,
         doctorName: b.doctor.name,
         doctorDesignation: b.doctor.designation,

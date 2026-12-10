@@ -1,9 +1,17 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { storageService, StorageBucket } from '../services/storage.service';
 
 const DEFAULT_ICONS_DIR = path.join(process.cwd(), 'uploads/icons');
 const MAX_ICON_BYTES = 1024 * 1024; // 1 MB cap
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024; // 2 MB cap
+
+const EXT_TO_MIME: Record<'.png' | '.jpg' | '.webp', string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+};
 
 function badIconError(message: string): Error & { statusCode: number; code: string } {
   const err = new Error(message) as Error & { statusCode: number; code: string };
@@ -39,6 +47,37 @@ function detectAllowedImageExt(buf: Buffer): '.png' | '.jpg' | '.webp' | null {
   return null;
 }
 
+function parseImageDataUri(
+  dataUri: string,
+  maxBytes: number,
+  label: string
+): { fileBuffer: Buffer; ext: '.png' | '.jpg' | '.webp'; mimeType: string } {
+  if (/^data:image\/svg/i.test(dataUri) || !/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(dataUri)) {
+    throw badIconError(`Unsupported ${label} format. Only PNG, JPEG, and WebP data URIs are allowed.`);
+  }
+
+  const commaIdx = dataUri.indexOf(',');
+  const base64Body = commaIdx >= 0 ? dataUri.slice(commaIdx + 1) : '';
+  const fileBuffer = Buffer.from(base64Body, 'base64');
+
+  if (fileBuffer.length === 0 || fileBuffer.length > maxBytes) {
+    const limitMb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
+    throw badIconError(`${label} image must be non-empty and under ${limitMb} MB.`);
+  }
+
+  const headText = fileBuffer.slice(0, 256).toString('utf8').toLowerCase();
+  if (headText.includes('<svg') || headText.includes('<script') || headText.includes('<html')) {
+    throw badIconError(`Active SVG/HTML payloads are rejected in ${label} uploads.`);
+  }
+
+  const ext = detectAllowedImageExt(fileBuffer);
+  if (!ext) {
+    throw badIconError('Invalid image signature. Only valid PNG, JPEG, and WebP binaries are allowed.');
+  }
+
+  return { fileBuffer, ext, mimeType: EXT_TO_MIME[ext] };
+}
+
 /**
  * Shared safe icon processor.
  * Allows existing /icons/, /optimized/, /uploads/, and http(s) URLs, validates PNG/JPEG/WebP
@@ -62,27 +101,7 @@ export function processIconUpload(
   }
 
   if (trimmed.startsWith('data:')) {
-    if (/^data:image\/svg/i.test(trimmed) || !/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(trimmed)) {
-      throw badIconError('Unsupported icon format. Only PNG, JPEG, and WebP data URIs are allowed.');
-    }
-
-    const commaIdx = trimmed.indexOf(',');
-    const base64Body = commaIdx >= 0 ? trimmed.slice(commaIdx + 1) : '';
-    const fileBuffer = Buffer.from(base64Body, 'base64');
-
-    if (fileBuffer.length === 0 || fileBuffer.length > MAX_ICON_BYTES) {
-      throw badIconError('Icon image must be non-empty and under 1 MB.');
-    }
-
-    const headText = fileBuffer.slice(0, 256).toString('utf8').toLowerCase();
-    if (headText.includes('<svg') || headText.includes('<script') || headText.includes('<html')) {
-      throw badIconError('Active SVG/HTML payloads are rejected in icon uploads.');
-    }
-
-    const ext = detectAllowedImageExt(fileBuffer);
-    if (!ext) {
-      throw badIconError('Invalid image signature. Only valid PNG, JPEG, and WebP binaries are allowed.');
-    }
+    const { fileBuffer, ext } = parseImageDataUri(trimmed, MAX_ICON_BYTES, 'Icon');
 
     const targetDir = options.uploadsDir || DEFAULT_ICONS_DIR;
     if (!fs.existsSync(targetDir)) {
@@ -105,5 +124,72 @@ export function processIconUpload(
   }
 
   return trimmed;
+}
+
+interface StorageImageOptions {
+  maxBytes: number;
+  label: string;
+  prefix: string;
+  bucket: StorageBucket;
+}
+
+async function processPublicImageUpload(
+  imageData: string | undefined | null,
+  options: StorageImageOptions
+): Promise<string | null | undefined> {
+  if (imageData === undefined) return undefined;
+  if (imageData === null) return null;
+  const trimmed = String(imageData).trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith('/') || /^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+
+  if (trimmed.startsWith('data:')) {
+    const { fileBuffer, ext, mimeType } = parseImageDataUri(trimmed, options.maxBytes, options.label);
+    const suffix = crypto.randomBytes(6).toString('hex');
+    const safePrefix = options.prefix.replace(/[^a-z0-9_-]/gi, '') || 'file';
+    const fileName = `${safePrefix}-${Date.now()}-${suffix}${ext}`;
+    const uploaded = await storageService.uploadFile(options.bucket, fileName, fileBuffer, mimeType);
+    return uploaded.fileUrl;
+  }
+
+  if (/^(javascript|vbscript|file):/i.test(trimmed)) {
+    throw badIconError(`Invalid ${options.label.toLowerCase()} URL scheme.`);
+  }
+
+  return trimmed;
+}
+
+/**
+ * Offloads inline base64 image avatars into StorageService (`avatars` bucket / local disk)
+ * so multi-hundred-KB blobs are never stored inside PostgreSQL text columns.
+ */
+export async function processAvatarUpload(
+  avatarData: string | undefined | null
+): Promise<string | null | undefined> {
+  return processPublicImageUpload(avatarData, {
+    maxBytes: MAX_AVATAR_BYTES,
+    label: 'Avatar',
+    prefix: 'avatar',
+    bucket: 'avatars',
+  });
+}
+
+/**
+ * Uploads PNG/JPEG/WebP data URI icons to StorageService (`icons` Supabase bucket + local disk)
+ * so insurance logos work consistently across local dev and production deployments.
+ */
+export async function processIconUploadToStorage(
+  iconData: string | undefined | null,
+  options: { prefix?: string; bucket?: StorageBucket } = {}
+): Promise<string | null | undefined> {
+  return processPublicImageUpload(iconData, {
+    maxBytes: MAX_AVATAR_BYTES,
+    label: 'Icon',
+    prefix: options.prefix || 'icon',
+    bucket: options.bucket || 'icons',
+  });
 }
 

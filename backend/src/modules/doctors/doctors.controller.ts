@@ -3,6 +3,7 @@ import { prisma } from '../../config/prisma';
 import { Role, BusinessType } from '@prisma/client';
 import { checkAndExpireDoctorOverrides, computeDoctorLiveStatus } from './doctor-override.service';
 import { calculateHaversineDistanceKm, formatDistanceText, parseGeoParams, getEffectiveCoordinates } from '../../utils/geo';
+import { parseConsultationMode, buildConsultationHospitalFilter } from '../../utils/consultationFilter';
 import { extractOptionalUserId } from '../../middleware/auth';
 
 const ALL_TIME_SLOTS = [
@@ -119,30 +120,12 @@ export const getDoctors = async (req: Request, res: Response, next: NextFunction
       return res.json({ success: true, data: [] });
     }
 
-    const consultationType = typeof req.query.consultationType === 'string'
-      ? req.query.consultationType.trim().toLowerCase()
-      : (typeof req.query.type === 'string' ? req.query.type.trim().toLowerCase() : '');
-    const isVideo = consultationType === 'video' || consultationType === 'video_consultation' || consultationType === 'video-consult' || consultationType === 'doctor';
+    const { isVideo, isOp } = parseConsultationMode(req.query.consultationType ?? req.query.type);
 
-    if (isVideo) {
+    if (isVideo || isOp) {
       whereClause.hospital = {
         ...(whereClause.hospital || {}),
-        services: { has: 'video_consultation' }
-      };
-      whereClause.doctorSchedules = {
-        some: {
-          isAvailable: true,
-          videoStartTime: { not: null }
-        }
-      };
-    } else if (consultationType === 'op' || consultationType === 'hospital-op' || consultationType === 'normal') {
-      whereClause.hospital = {
-        ...(whereClause.hospital || {}),
-        OR: [
-          { services: { has: 'op_consultation' } },
-          { services: { isEmpty: true } },
-          { businessType: BusinessType.HOSPITAL }
-        ]
+        ...buildConsultationHospitalFilter(isVideo, isOp),
       };
     }
 

@@ -1,3 +1,7 @@
+import { coreAndNavTranslations } from './translations/coreAndNav';
+import { clinicalAndServicesTranslations } from './translations/clinicalAndServices';
+import { infoAndPoliciesTranslations } from './translations/infoAndPolicies';
+
 export const enToTe: Record<string, string> = {
   // Navigation & Tabs
   "Home": "హోమ్",
@@ -247,5 +251,8 @@ export const enToTe: Record<string, string> = {
   "BMI Category": "BMI వర్గం",
   "Entered Information": "నమోదు చేసిన సమాచారం",
   "Recalculate": "మళ్లీ లెక్కించండి",
-  "Upload Reports": "నివేదికలను అప్‌లోడ్ చేయండి"
+  "Upload Reports": "నివేదికలను అప్‌లోడ్ చేయండి",
+  ...coreAndNavTranslations,
+  ...clinicalAndServicesTranslations,
+  ...infoAndPoliciesTranslations,
 };

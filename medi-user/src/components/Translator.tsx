@@ -1,132 +1,144 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { translateTextToTelugu } from '../lib/translationLookup';
+
+type TranslatableAttr = 'placeholder' | 'title' | 'aria-label';
+const TRANSLATABLE_ATTRS: TranslatableAttr[] = ['placeholder', 'title', 'aria-label'];
+const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'CODE', 'PRE']);
 
 const originalTextMap = new WeakMap<Node, string>();
+const lastAppliedTextMap = new WeakMap<Node, string>();
+const originalAttrMap = new WeakMap<Element, Partial<Record<TranslatableAttr, string>>>();
+const lastAppliedAttrMap = new WeakMap<Element, Partial<Record<TranslatableAttr, string>>>();
+
+function shouldSkipElement(el: Element | null): boolean {
+  let cur: Element | null = el;
+  while (cur) {
+    if (SKIP_TAGS.has(cur.tagName)) return true;
+    if (cur.getAttribute('data-no-translate') === 'true') return true;
+    cur = cur.parentElement;
+  }
+  return false;
+}
 
 const Translator = () => {
-  const { t, i18n } = useTranslation();
-  const isTranslating = useRef(false);
+  const { i18n } = useTranslation();
 
   useEffect(() => {
-    const translateNode = (node: Node) => {
-      if (node.nodeType === Node.TEXT_NODE) {
-        const text = node.textContent?.trim();
-        if (!text) return;
+    const isTe = Boolean(i18n.language?.startsWith('te'));
 
-        // Skip translation for material icons, script tags, style tags
-        const parent = node.parentElement;
-        if (parent && (parent.tagName === 'SCRIPT' || parent.tagName === 'STYLE')) return;
+    const processTextNode = (node: Node) => {
+      if (!node.parentElement || shouldSkipElement(node.parentElement)) return;
+      const current = node.textContent || '';
+      if (!current.trim()) return;
 
-        if (!originalTextMap.has(node)) {
-          originalTextMap.set(node, node.textContent || '');
+      if (!originalTextMap.has(node)) {
+        originalTextMap.set(node, current);
+      }
+
+      const original = originalTextMap.get(node) || current;
+      const target = isTe ? translateTextToTelugu(original) : original;
+
+      if (current !== target) {
+        lastAppliedTextMap.set(node, target);
+        node.textContent = target;
+      } else {
+        lastAppliedTextMap.set(node, current);
+      }
+    };
+
+    const processElementAttrs = (el: Element, specificAttr?: TranslatableAttr) => {
+      if (shouldSkipElement(el)) return;
+      const attrs = specificAttr ? [specificAttr] : TRANSLATABLE_ATTRS;
+
+      for (const attr of attrs) {
+        const current = el.getAttribute(attr);
+        if (!current || !current.trim()) continue;
+
+        let origStore = originalAttrMap.get(el);
+        if (!origStore) {
+          origStore = {};
+          originalAttrMap.set(el, origStore);
+        }
+        if (origStore[attr] === undefined) {
+          origStore[attr] = current;
         }
 
-        const originalText = originalTextMap.get(node) || '';
-        const trimmedOriginal = originalText.trim();
-        const translated = t(trimmedOriginal);
+        const original = origStore[attr]!;
+        const target = isTe ? translateTextToTelugu(original) : original;
 
-        // Determine if we should translate based on i18next language state
-        const isTe = i18n.language?.startsWith('te');
-
-        if (isTe && translated !== trimmedOriginal) {
-          const newText = originalText.replace(trimmedOriginal, translated);
-          if (node.textContent !== newText) {
-            isTranslating.current = true;
-            node.textContent = newText;
-            setTimeout(() => { isTranslating.current = false; }, 0);
-          }
-        } else if (!isTe) {
-          if (node.textContent !== originalText) {
-            isTranslating.current = true;
-            node.textContent = originalText;
-            setTimeout(() => { isTranslating.current = false; }, 0);
-          }
+        let appliedStore = lastAppliedAttrMap.get(el);
+        if (!appliedStore) {
+          appliedStore = {};
+          lastAppliedAttrMap.set(el, appliedStore);
         }
-      } else if (node.nodeType === Node.ELEMENT_NODE) {
-        const el = node as HTMLElement;
-        if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
-          const inputEl = el as HTMLInputElement;
-          if (inputEl.placeholder) {
-            const key = '__original_placeholder';
-            if (!(el as any)[key]) {
-              (el as any)[key] = inputEl.placeholder;
-            }
-            const originalPlaceholder = (el as any)[key];
-            const translated = t(originalPlaceholder);
-            const isTe = i18n.language?.startsWith('te');
 
-            if (isTe && translated !== originalPlaceholder) {
-              if (inputEl.placeholder !== translated) {
-                isTranslating.current = true;
-                inputEl.placeholder = translated;
-                setTimeout(() => { isTranslating.current = false; }, 0);
-              }
-            } else if (!isTe) {
-              if (inputEl.placeholder !== originalPlaceholder) {
-                isTranslating.current = true;
-                inputEl.placeholder = originalPlaceholder;
-                setTimeout(() => { isTranslating.current = false; }, 0);
-              }
-            }
-          }
+        if (current !== target) {
+          appliedStore[attr] = target;
+          el.setAttribute(attr, target);
+        } else {
+          appliedStore[attr] = current;
         }
       }
     };
 
     const walk = (node: Node) => {
-      translateNode(node);
-      node.childNodes.forEach(walk);
+      if (node.nodeType === Node.TEXT_NODE) {
+        processTextNode(node);
+      } else if (node.nodeType === Node.ELEMENT_NODE) {
+        const el = node as Element;
+        if (shouldSkipElement(el)) return;
+        processElementAttrs(el);
+        el.childNodes.forEach(walk);
+      }
     };
 
-    walk(document.body);
+    if (document.body) {
+      walk(document.body);
+    }
 
     const observer = new MutationObserver((mutations) => {
-      if (isTranslating.current) return;
-
-      mutations.forEach(mutation => {
+      for (const mutation of mutations) {
         if (mutation.type === 'childList') {
           mutation.addedNodes.forEach(walk);
         } else if (mutation.type === 'characterData') {
           const node = mutation.target;
-          
-          const original = originalTextMap.get(node) || '';
-          if (original) {
-             const expectedTranslation = t(original.trim());
-             const expectedText = original.replace(original.trim(), expectedTranslation);
-             // If the current text matches our expected translated text, it's not a real DOM change we care about re-translating.
-             if (node.textContent === expectedText) {
-                 return;
-             }
+          const current = node.textContent || '';
+          if (lastAppliedTextMap.get(node) === current) {
+            continue;
           }
-
-          originalTextMap.set(node, node.textContent || '');
-          translateNode(node);
-          
-        } else if (mutation.type === 'attributes' && mutation.attributeName === 'placeholder') {
-          const el = mutation.target as any;
-          const current = el.placeholder;
-          
-          const original = el.__original_placeholder;
-          if (original && current === t(original)) {
-            return;
+          // React or script changed textContent externally: record new source baseline
+          originalTextMap.set(node, current);
+          processTextNode(node);
+        } else if (mutation.type === 'attributes' && mutation.attributeName) {
+          const attr = mutation.attributeName as TranslatableAttr;
+          if (!TRANSLATABLE_ATTRS.includes(attr)) continue;
+          const el = mutation.target as Element;
+          const current = el.getAttribute(attr) || '';
+          const applied = lastAppliedAttrMap.get(el)?.[attr];
+          if (applied === current) {
+            continue;
           }
-          
-          el.__original_placeholder = current;
-          translateNode(el);
+          const origStore = originalAttrMap.get(el) || {};
+          origStore[attr] = current;
+          originalAttrMap.set(el, origStore);
+          processElementAttrs(el, attr);
         }
-      });
+      }
     });
 
-    observer.observe(document.body, { 
-      childList: true, 
-      subtree: true, 
-      characterData: true,
-      attributes: true,
-      attributeFilter: ['placeholder']
-    });
+    if (document.body) {
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: TRANSLATABLE_ATTRS,
+      });
+    }
 
     return () => observer.disconnect();
-  }, [i18n.language, t]);
+  }, [i18n.language]);
 
   return null;
 };

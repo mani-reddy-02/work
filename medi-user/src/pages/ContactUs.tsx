@@ -149,8 +149,7 @@ export default function ContactUs() {
                   </h2>
                   <p className="text-xs sm:text-sm font-medium text-slate-700 mt-0.5 leading-relaxed">
                     MediQuee Healthcare Solutions,<br />
-                    Angallu, Madanapalle, Annamayya District, Andhra Pradesh – 517325, India<br />
-                    Regional Office: Madhapur, Hyderabad, Telangana – 500081, India
+                    MS NAGAR, Yemmiganur, Kurnool, Kurnool- 518360, Andhra Pradesh
                   </p>
                 </div>
               </div>

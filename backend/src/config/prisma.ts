@@ -28,6 +28,7 @@ function resolvePoolMax(urlString?: string): number {
 }
 
 const connTimeoutMs = Number(process.env.DB_CONN_TIMEOUT_MS) || 10000;
+const queryTimeoutMs = Number(process.env.DB_QUERY_TIMEOUT_MS) || 25000;
 
 const sslCaEnv = process.env.DATABASE_SSL_CA?.trim();
 const sslOptions: { rejectUnauthorized: boolean; ca?: string } = sslCaEnv
@@ -45,7 +46,7 @@ const pool = new Pool({
   max: resolvePoolMax(connectionString),
   idleTimeoutMillis: 15000,
   connectionTimeoutMillis: connTimeoutMs,
-  query_timeout: connTimeoutMs,
+  query_timeout: queryTimeoutMs,
   keepAlive: true,
   keepAliveInitialDelayMillis: 10000
 });

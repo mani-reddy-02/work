@@ -14,7 +14,10 @@ import {
   CheckCircle2,
   Building2,
   FileText,
-  Star
+  Star,
+  Video,
+  Navigation,
+  ExternalLink
 } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
 import { cn } from '../lib/utils';
@@ -29,17 +32,120 @@ interface UnifiedBooking {
   displayId: string;
   type: 'OP' | 'LAB' | 'NURSING';
   serviceTypeLabel: string;
+  isVideo?: boolean;
   title: string;
   subtitle: string;
   date: string;
-  timeSlot: string;
   rawDate?: string;
+  timeSlot: string;
   location: string;
+  mapUrl?: string | null;
   status: string;
+  effectiveStatus: string;
   opRecord?: OpBookingRecord;
   labRecord?: LabBookingRecord;
   nursingRecord?: HomeNursingBookingRecord;
 }
+
+const GENERIC_LOCATIONS = new Set([
+  'contact hospital for location',
+  'home service',
+  'home collection',
+  'hospital visit',
+  'online video consultation',
+]);
+
+export const getTodayDateYmd = (now: Date = new Date()): string => {
+  try {
+    const formatted = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(formatted)) {
+      return formatted;
+    }
+  } catch {
+    // Fallback to local calendar date below
+  }
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+export const extractBookingDateYmd = (rawDate?: string | null): string | null => {
+  if (!rawDate) return null;
+  const trimmed = String(rawDate).trim();
+  const ymdMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (ymdMatch) return ymdMatch[1];
+
+  const parsed = new Date(trimmed);
+  if (isNaN(parsed.getTime())) return null;
+  return getTodayDateYmd(parsed);
+};
+
+export const isBookingDateExpired = (rawDate?: string | null, now: Date = new Date()): boolean => {
+  const bookingYmd = extractBookingDateYmd(rawDate);
+  if (!bookingYmd) return false;
+  return bookingYmd < getTodayDateYmd(now);
+};
+
+const TERMINAL_OR_IN_LAB_STATUSES = new Set([
+  'COMPLETED',
+  'CANCELLED',
+  'NO_SHOW',
+  'NOT_COMPLETED',
+  'REPORT_READY',
+  'SAMPLE_COLLECTED',
+  'IN_LAB_PROCESSING',
+]);
+
+export const resolveEffectiveBookingStatus = (status: string, rawDate?: string | null): string => {
+  const s = (status || '').toUpperCase().trim();
+  if (isBookingDateExpired(rawDate) && !TERMINAL_OR_IN_LAB_STATUSES.has(s)) {
+    return 'NOT_COMPLETED';
+  }
+  return s;
+};
+
+export const isPastBookingStatus = (status: string, rawDate?: string | null): boolean => {
+  const effective = resolveEffectiveBookingStatus(status, rawDate);
+  return (
+    effective === 'COMPLETED' ||
+    effective === 'CANCELLED' ||
+    effective === 'NOT_COMPLETED' ||
+    effective === 'NO_SHOW'
+  );
+};
+
+export const isVideoConsultationType = (opType?: string | null): boolean =>
+  (opType || '').toLowerCase().includes('video');
+
+export const buildGoogleMapsUrl = ({
+  latitude,
+  longitude,
+  query,
+}: {
+  latitude?: number | null;
+  longitude?: number | null;
+  query?: string | null;
+}): string | null => {
+  if (
+    typeof latitude === 'number' &&
+    typeof longitude === 'number' &&
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude)
+  ) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${latitude},${longitude}`)}`;
+  }
+  const cleaned = (query || '').trim();
+  if (!cleaned || GENERIC_LOCATIONS.has(cleaned.toLowerCase())) {
+    return null;
+  }
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleaned)}`;
+};
 
 const formatDate = (dateString: string) => {
   if (!dateString) return '';
@@ -60,8 +166,8 @@ const formatDate = (dateString: string) => {
   }).format(d);
 };
 
-export const getStatusConfig = (status: string) => {
-  const s = (status || '').toUpperCase().trim();
+export const getStatusConfig = (status: string, rawDate?: string | null) => {
+  const s = rawDate ? resolveEffectiveBookingStatus(status, rawDate) : (status || '').toUpperCase().trim();
   switch (s) {
     case 'IN_CONSULTATION':
     case 'IN_PROGRESS':
@@ -120,6 +226,12 @@ export const getStatusConfig = (status: string) => {
         label: 'Assigned', 
         classes: 'bg-teal-50 text-teal-700 border-teal-200 font-bold' 
       };
+    case 'NOT_COMPLETED':
+    case 'NO_SHOW':
+      return {
+        label: 'Not Completed / No Show',
+        classes: 'bg-slate-100 text-slate-700 border-slate-300 font-bold'
+      };
     default:
       return { 
         label: status ? status.replace(/_/g, ' ') : 'Confirmed', 
@@ -128,12 +240,14 @@ export const getStatusConfig = (status: string) => {
   }
 };
 
-export const isNursingCompletable = (status: string) => {
-  const s = (status || '').toUpperCase().trim();
+export const isNursingCompletable = (status: string, rawDate?: string | null) => {
+  const s = resolveEffectiveBookingStatus(status, rawDate);
   return (
     ['ASSIGNED', 'CONFIRMED', 'IN_PROGRESS', 'ACTIVE', 'ON_THE_WAY'].includes(s) &&
     s !== 'COMPLETED' &&
-    s !== 'CANCELLED'
+    s !== 'CANCELLED' &&
+    s !== 'NOT_COMPLETED' &&
+    s !== 'NO_SHOW'
   );
 };
 
@@ -360,22 +474,35 @@ const MyBookings = () => {
     const upcoming: UnifiedBooking[] = [];
     const past: UnifiedBooking[] = [];
 
-    // Map OP Bookings: Terminal states (COMPLETED, CANCELLED) move to Past, active stay in Upcoming
+    // Map OP Bookings: Terminal & expired bookings move to Past, active current/future stay in Upcoming
     opBookings.forEach((b) => {
-      const isStatusPast = b.status === 'COMPLETED' || b.status === 'CANCELLED';
+      const isVideo = isVideoConsultationType(b.opType);
+      const effectiveStatus = resolveEffectiveBookingStatus(b.status, b.date);
+      const isStatusPast = isPastBookingStatus(b.status, b.date);
 
       const unified: UnifiedBooking = {
         id: b.id,
         displayId: b.id,
         type: 'OP',
-        serviceTypeLabel: (b.opType || '').toLowerCase().includes('video') ? 'Video Consultation' : 'OP Consultation',
+        serviceTypeLabel: isVideo ? 'Video Consultation' : 'OP Consultation',
+        isVideo,
         title: `Dr. ${b.doctorName.replace(/^Dr\.\s*/i, '')}`,
         subtitle: b.hospitalName || 'Hospital Visit',
         date: formatDate(b.date),
         rawDate: b.date,
         timeSlot: b.timeSlot,
-        location: b.hospitalAddress || b.hospitalName || 'Contact hospital for location',
+        location: isVideo
+          ? 'Online Video Consultation'
+          : (b.hospitalAddress || b.hospitalName || 'Contact hospital for location'),
+        mapUrl: isVideo
+          ? null
+          : buildGoogleMapsUrl({
+              latitude: b.hospitalLatitude,
+              longitude: b.hospitalLongitude,
+              query: b.hospitalFullAddress || [b.hospitalName, b.hospitalAddress].filter(Boolean).join(', '),
+            }),
         status: b.status,
+        effectiveStatus,
         opRecord: b,
       };
 
@@ -383,10 +510,8 @@ const MyBookings = () => {
       else upcoming.push(unified);
     });
 
-    // Map Lab Bookings: COMPLETED and CANCELLED move to Past, pending/in-progress stay in Upcoming
+    // Map Lab Bookings: COMPLETED, CANCELLED, and expired unstarted bookings move to Past
     labBookings.forEach((l: any) => {
-      const isStatusPast = l.status === 'COMPLETED' || l.status === 'CANCELLED';
-
       const rawTests = l.items?.map((i: any) => i.labTest?.platformTest?.name).filter(Boolean) || [];
       const isHome = (l.collectionType || l.bookingType) === 'HOME_COLLECTION';
       const testTitle = l.testName || (rawTests.length > 0 ? rawTests.join(', ') : (isHome ? 'Home Sample Collection' : 'Diagnostic Lab Test'));
@@ -394,6 +519,9 @@ const MyBookings = () => {
 
       const rawDate = l.date || l.bookingDate || (l.collectionDate ? String(l.collectionDate).split('T')[0] : (l.createdAt ? String(l.createdAt).split('T')[0] : ''));
       const rawTime = l.timeSlot || l.time || l.collectionTimeSlot || (isHome ? 'Standard Slot' : 'Flexible Hours');
+
+      const effectiveStatus = resolveEffectiveBookingStatus(l.status, rawDate);
+      const isStatusPast = isPastBookingStatus(l.status, rawDate);
 
       const labAddressParts = [
         l.hospital?.addressLine1,
@@ -404,6 +532,14 @@ const MyBookings = () => {
       const loc = isHome
         ? (l.collectionAddress || 'Home Collection')
         : (l.laboratoryAddress || labAddressParts || labName || 'Hospital Visit');
+
+      const mapUrl = isHome
+        ? buildGoogleMapsUrl({ query: l.collectionAddress })
+        : buildGoogleMapsUrl({
+            latitude: l.hospitalLatitude ?? l.hospital?.latitude,
+            longitude: l.hospitalLongitude ?? l.hospital?.longitude,
+            query: [labName, l.laboratoryAddress || labAddressParts].filter(Boolean).join(', '),
+          });
 
       const unified: UnifiedBooking = {
         id: l.id,
@@ -416,7 +552,9 @@ const MyBookings = () => {
         rawDate: rawDate,
         timeSlot: rawTime,
         location: loc,
+        mapUrl,
         status: l.status,
+        effectiveStatus,
         labRecord: l,
       };
 
@@ -426,7 +564,9 @@ const MyBookings = () => {
 
     // Map Home Nursing Bookings
     nursingBookings.forEach((n) => {
-      const isStatusPast = n.status === 'COMPLETED' || n.status === 'CANCELLED';
+      const effectiveStatus = resolveEffectiveBookingStatus(n.status, n.date);
+      const isStatusPast = isPastBookingStatus(n.status, n.date);
+      const fullHomeAddress = [n.address, n.city, n.pincode].filter(Boolean).join(', ');
 
       const unified: UnifiedBooking = {
         id: n.id,
@@ -436,9 +576,12 @@ const MyBookings = () => {
         title: n.serviceName,
         subtitle: n.hospitalName,
         date: formatDate(n.date),
+        rawDate: n.date,
         timeSlot: n.timeSlot,
-        location: n.address || 'Home Service',
+        location: fullHomeAddress || 'Home Service',
+        mapUrl: buildGoogleMapsUrl({ query: fullHomeAddress }),
         status: n.status,
+        effectiveStatus,
         nursingRecord: n,
       };
 
@@ -554,7 +697,7 @@ const MyBookings = () => {
             </div>
           ) : displayedBookings.length > 0 ? (
             displayedBookings.map((booking) => {
-              const statusCfg = getStatusConfig(booking.status);
+              const statusCfg = getStatusConfig(booking.effectiveStatus);
               
               return (
                 <div key={booking.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
@@ -629,14 +772,39 @@ const MyBookings = () => {
                           <span className="text-slate-900">{booking.timeSlot || 'TBD'}</span>
                         </div>
                       </div>
-                      <div className="flex items-start gap-2">
-                        <div className="w-5 h-5 rounded-full bg-slate-100 flex items-center justify-center shrink-0 mt-0.5">
-                          <MapPin className="w-3 h-3 text-slate-500" />
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2 min-w-0 flex-1">
+                          <div className={cn(
+                            'w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5',
+                            booking.isVideo ? 'bg-indigo-50 text-indigo-600' : 'bg-slate-100 text-slate-500'
+                          )}>
+                            {booking.isVideo ? <Video className="w-3 h-3" /> : <MapPin className="w-3 h-3" />}
+                          </div>
+                          <div className="flex flex-col text-[12px] font-semibold text-slate-700 min-w-0">
+                            <span>{booking.isVideo ? 'Consultation Mode:' : 'Location:'}</span>
+                            <span className={cn(
+                              'leading-tight line-clamp-2',
+                              booking.isVideo ? 'text-indigo-700 font-bold' : 'text-slate-500'
+                            )}>
+                              {booking.location}
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex flex-col text-[12px] font-semibold text-slate-700">
-                          <span>Location:</span>
-                          <span className="text-slate-500 leading-tight line-clamp-2">{booking.location}</span>
-                        </div>
+                        {!booking.isVideo && booking.mapUrl && (
+                          <a
+                            href={booking.mapUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            aria-label={`Open ${booking.location} in Maps`}
+                            title="Open location in Google Maps"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80 text-[11px] font-bold transition-colors shrink-0 mt-0.5"
+                          >
+                            <Navigation className="w-3 h-3 shrink-0" />
+                            <span>Maps</span>
+                            <ExternalLink className="w-2.5 h-2.5 opacity-75 shrink-0" />
+                          </a>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -650,7 +818,7 @@ const MyBookings = () => {
                       </strong>
                     </div>
                     <div className="flex items-center gap-2">
-                      {booking.type === 'NURSING' && isNursingCompletable(booking.status) && (
+                      {booking.type === 'NURSING' && isNursingCompletable(booking.status, booking.rawDate) && (
                         <button
                           disabled={completingId === booking.id}
                           onClick={(e) => {
@@ -759,7 +927,7 @@ const MyBookings = () => {
               <p className="text-[12px] font-medium text-slate-500 mb-6 max-w-[240px] mx-auto">
                 {activeTab === 'upcoming'
                   ? "You don't have any scheduled appointments, lab tests, or nursing services."
-                  : "You don't have any completed or cancelled history yet."}
+                  : "You don't have any completed, cancelled, or past booking history yet."}
               </p>
               {activeTab === 'upcoming' && (
                 <div className="flex flex-col gap-2 max-w-[200px] mx-auto">

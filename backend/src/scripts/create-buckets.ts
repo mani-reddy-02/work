@@ -6,6 +6,7 @@ async function main() {
       { id: 'reports', name: 'reports', public: false, limit: 10485760, mimes: ['application/pdf', 'image/jpeg', 'image/png', 'text/html'] },
       { id: 'licenses', name: 'licenses', public: false, limit: 10485760, mimes: ['application/pdf', 'image/jpeg', 'image/png'] },
       { id: 'avatars', name: 'avatars', public: true, limit: 5242880, mimes: ['image/jpeg', 'image/png', 'image/webp'] },
+      { id: 'icons', name: 'icons', public: true, limit: 5242880, mimes: ['image/jpeg', 'image/png', 'image/webp'] },
       { id: 'attachments', name: 'attachments', public: false, limit: 10485760, mimes: ['application/pdf', 'image/jpeg', 'image/png'] },
     ];
 

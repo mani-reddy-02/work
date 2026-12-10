@@ -26,6 +26,8 @@ import {
   User,
   RefreshCw,
   Star,
+  Navigation,
+  ExternalLink,
 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ReviewModal } from '../components/ReviewModal';
@@ -36,7 +38,14 @@ import { initiateHospitalCall, getCallStatus, registerCallIntent } from '../lib/
 import { cn } from '../lib/utils';
 import { getDiseaseIconUrl } from '../utils/diseaseIcons';
 import { getTestIcon } from '../lib/optimizedTestIcons';
-import { getStatusConfig, isNursingCompletable, isHomeSampleCompletable } from './MyBookings';
+import {
+  getStatusConfig,
+  isNursingCompletable,
+  isHomeSampleCompletable,
+  resolveEffectiveBookingStatus,
+  isVideoConsultationType,
+  buildGoogleMapsUrl,
+} from './MyBookings';
 
 
 const BookingDetails = () => {
@@ -346,16 +355,20 @@ const BookingDetails = () => {
                       </p>
                     </div>
                     {(() => {
-                      const cfg = getStatusConfig(labBooking.status);
+                      const labDate = labBooking.date || labBooking.bookingDate;
+                      const effectiveLabStatus = resolveEffectiveBookingStatus(labBooking.status, labDate);
+                      const cfg = getStatusConfig(effectiveLabStatus);
                       return (
                         <span className={cn('px-2.5 py-1 rounded-md text-[10px] border shrink-0 flex items-center gap-1.5', cfg.classes)}>
                           <span
                             className={cn(
                               'w-1.5 h-1.5 rounded-full',
-                              labBooking.status === 'REPORT_READY' || labBooking.status === 'COMPLETED'
+                              effectiveLabStatus === 'REPORT_READY' || effectiveLabStatus === 'COMPLETED'
                                 ? 'bg-emerald-500'
-                                : labBooking.status === 'CANCELLED'
+                                : effectiveLabStatus === 'CANCELLED'
                                 ? 'bg-rose-500'
+                                : effectiveLabStatus === 'NOT_COMPLETED' || effectiveLabStatus === 'NO_SHOW'
+                                ? 'bg-slate-400'
                                 : 'bg-amber-500 animate-pulse'
                             )}
                           />
@@ -377,10 +390,12 @@ const BookingDetails = () => {
 
               {/* Dynamic Diagnostic Order Progress Tracker */}
               {(() => {
-                const s = (labBooking.status || '').toUpperCase();
+                const labDate = labBooking.date || labBooking.bookingDate;
+                const s = resolveEffectiveBookingStatus(labBooking.status, labDate);
                 const isCancelled = s === 'CANCELLED';
+                const isNoShow = s === 'NOT_COMPLETED' || s === 'NO_SHOW';
                 const isHome = labBooking.collectionType === 'HOME_COLLECTION';
-                const isCompletable = isHomeSampleCompletable(labBooking.status, labBooking.collectionType, labBooking.reportUrl);
+                const isCompletable = isHomeSampleCompletable(s, labBooking.collectionType, labBooking.reportUrl);
 
                 const steps = isHome ? [
                   { key: 'CONFIRMED', label: labBooking.phlebotomistName ? 'Collector Assigned' : 'Order Placed', done: true },
@@ -399,14 +414,18 @@ const BookingDetails = () => {
                   <div className="bg-white p-5 rounded-2xl shadow-soft border border-slate-100 space-y-4">
                     <div className="flex items-center justify-between">
                       <h3 className="font-bold text-slate-800 text-sm">Order Progress</h3>
-                      <span className={cn('px-2.5 py-0.5 rounded-full text-[10px] border font-bold', getStatusConfig(labBooking.status).classes)}>
-                        {getStatusConfig(labBooking.status).label}
+                      <span className={cn('px-2.5 py-0.5 rounded-full text-[10px] border font-bold', getStatusConfig(s).classes)}>
+                        {getStatusConfig(s).label}
                       </span>
                     </div>
 
                     {isCancelled ? (
                       <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs">
                         This lab investigation has been cancelled.
+                      </div>
+                    ) : isNoShow ? (
+                      <div className="p-3 bg-slate-100 border border-slate-200 rounded-xl text-slate-700 text-xs font-medium">
+                        The scheduled booking date has passed and this diagnostic booking was not completed.
                       </div>
                     ) : (
                       <div className="relative pt-2 pb-1">
@@ -552,15 +571,36 @@ const BookingDetails = () => {
                   <div className="w-9 h-9 rounded-xl bg-blue-50 flex items-center justify-center shrink-0 text-primary">
                     <Hospital className="w-4 h-4" />
                   </div>
-                  <div>
+                  <div className="flex-1 min-w-0">
                     <p className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Laboratory</p>
                     <p className="font-bold text-slate-800 text-sm">{labBooking.laboratoryName}</p>
                     <p className="text-xs text-slate-500">{labBooking.laboratoryAddress}</p>
-                    {labBooking.laboratoryPhone && (
-                      <p className="text-xs text-blue-600 font-medium mt-0.5 flex items-center gap-1">
-                        <Phone className="w-3 h-3" /> {labBooking.laboratoryPhone}
-                      </p>
-                    )}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                      {labBooking.laboratoryPhone && (
+                        <p className="text-xs text-blue-600 font-medium flex items-center gap-1">
+                          <Phone className="w-3 h-3" /> {labBooking.laboratoryPhone}
+                        </p>
+                      )}
+                      {(() => {
+                        const labMapUrl = buildGoogleMapsUrl({
+                          latitude: labBooking.hospitalLatitude,
+                          longitude: labBooking.hospitalLongitude,
+                          query: [labBooking.laboratoryName, labBooking.laboratoryAddress].filter(Boolean).join(', '),
+                        });
+                        return labMapUrl ? (
+                          <a
+                            href={labMapUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold transition-colors"
+                          >
+                            <Navigation className="w-3 h-3" />
+                            <span>Maps</span>
+                            <ExternalLink className="w-2.5 h-2.5 opacity-75" />
+                          </a>
+                        ) : null;
+                      })()}
+                    </div>
                   </div>
                 </div>
 
@@ -569,13 +609,28 @@ const BookingDetails = () => {
                     <div className="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center shrink-0 text-emerald-600">
                       <Home className="w-4 h-4" />
                     </div>
-                    <div>
+                    <div className="flex-1 min-w-0">
                       <p className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">
                         Home Collection Address
                       </p>
                       <p className="font-medium text-slate-800 text-xs leading-relaxed">
                         {labBooking.collectionAddress}
                       </p>
+                      {(() => {
+                        const homeMapUrl = buildGoogleMapsUrl({ query: labBooking.collectionAddress });
+                        return homeMapUrl ? (
+                          <a
+                            href={homeMapUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold transition-colors"
+                          >
+                            <Navigation className="w-3 h-3" />
+                            <span>Maps</span>
+                            <ExternalLink className="w-2.5 h-2.5 opacity-75" />
+                          </a>
+                        ) : null;
+                      })()}
                     </div>
                   </div>
                 )}
@@ -741,16 +796,19 @@ const BookingDetails = () => {
                       </p>
                     </div>
                     {(() => {
-                      const cfg = getStatusConfig(nursingBooking.status);
+                      const effectiveNursingStatus = resolveEffectiveBookingStatus(nursingBooking.status, nursingBooking.date);
+                      const cfg = getStatusConfig(effectiveNursingStatus);
                       return (
                         <span className={cn('px-2.5 py-1 rounded-md text-[10px] border shrink-0 flex items-center gap-1.5', cfg.classes)}>
                           <span
                             className={cn(
                               'w-1.5 h-1.5 rounded-full',
-                              nursingBooking.status === 'COMPLETED'
+                              effectiveNursingStatus === 'COMPLETED'
                                 ? 'bg-emerald-500'
-                                : nursingBooking.status === 'CANCELLED'
+                                : effectiveNursingStatus === 'CANCELLED'
                                 ? 'bg-rose-500'
+                                : effectiveNursingStatus === 'NOT_COMPLETED' || effectiveNursingStatus === 'NO_SHOW'
+                                ? 'bg-slate-400'
                                 : 'bg-amber-500 animate-pulse'
                             )}
                           />
@@ -769,20 +827,41 @@ const BookingDetails = () => {
               </div>
 
               {/* Status Banner with Complete Action */}
-              {nursingBooking.status === 'COMPLETED' ? (
-                <div className="bg-emerald-50 rounded-2xl p-4 border border-emerald-200 flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                    <CheckCircle2 className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h4 className="text-xs font-extrabold text-emerald-900">Service Completed</h4>
-                    <p className="text-[11px] text-emerald-700 mt-0.5 leading-snug">
-                      Your home nursing service has been marked completed successfully. Thank you for using MediQuee!
-                    </p>
-                  </div>
-                </div>
-              ) : isNursingCompletable(nursingBooking.status) ? (
-                <div className="bg-teal-50/90 rounded-2xl p-4 border border-teal-200 flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap shadow-sm">
+              {(() => {
+                const effectiveNursingStatus = resolveEffectiveBookingStatus(nursingBooking.status, nursingBooking.date);
+                if (effectiveNursingStatus === 'COMPLETED') {
+                  return (
+                    <div className="bg-emerald-50 rounded-2xl p-4 border border-emerald-200 flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                        <CheckCircle2 className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h4 className="text-xs font-extrabold text-emerald-900">Service Completed</h4>
+                        <p className="text-[11px] text-emerald-700 mt-0.5 leading-snug">
+                          Your home nursing service has been marked completed successfully. Thank you for using MediQuee!
+                        </p>
+                      </div>
+                    </div>
+                  );
+                }
+                if (effectiveNursingStatus === 'NOT_COMPLETED' || effectiveNursingStatus === 'NO_SHOW') {
+                  return (
+                    <div className="bg-slate-100 rounded-2xl p-4 border border-slate-200 flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-slate-200 text-slate-600 flex items-center justify-center shrink-0">
+                        <AlertCircle className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h4 className="text-xs font-extrabold text-slate-900">Not Completed / No Show</h4>
+                        <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                          The scheduled service date has passed without completion.
+                        </p>
+                      </div>
+                    </div>
+                  );
+                }
+                if (isNursingCompletable(nursingBooking.status, nursingBooking.date)) {
+                  return (
+                    <div className="bg-teal-50/90 rounded-2xl p-4 border border-teal-200 flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap shadow-sm">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-10 h-10 rounded-xl bg-teal-100 text-teal-700 flex items-center justify-center shrink-0">
                       <ShieldCheck className="w-5 h-5" />
@@ -817,7 +896,10 @@ const BookingDetails = () => {
                     )}
                   </button>
                 </div>
-              ) : null}
+                  );
+                }
+                return null;
+              })()}
 
               {/* Service & Shift Logistics Card */}
               <div className="bg-white p-5 rounded-2xl shadow-soft border border-slate-100 space-y-4">
@@ -924,7 +1006,7 @@ const BookingDetails = () => {
                   <div className="w-10 h-10 rounded-full bg-teal-50 flex items-center justify-center shrink-0 text-teal-600">
                     <MapPin className="w-5 h-5" />
                   </div>
-                  <div>
+                  <div className="flex-1 min-w-0">
                     <p className="text-xs font-medium text-slate-400 uppercase tracking-wider mb-0.5">
                       Care Location (Home Address)
                     </p>
@@ -933,6 +1015,23 @@ const BookingDetails = () => {
                       {nursingBooking.city && `, ${nursingBooking.city}`}
                       {nursingBooking.pincode && ` - ${nursingBooking.pincode}`}
                     </p>
+                    {(() => {
+                      const homeMapUrl = buildGoogleMapsUrl({
+                        query: [nursingBooking.address, nursingBooking.city, nursingBooking.pincode].filter(Boolean).join(', '),
+                      });
+                      return homeMapUrl ? (
+                        <a
+                          href={homeMapUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold transition-colors"
+                        >
+                          <Navigation className="w-3 h-3" />
+                          <span>Maps</span>
+                          <ExternalLink className="w-2.5 h-2.5 opacity-75" />
+                        </a>
+                      ) : null;
+                    })()}
                   </div>
                 </div>
 
@@ -969,7 +1068,7 @@ const BookingDetails = () => {
 
               {/* Actions */}
               <div className="pt-2 pb-6 space-y-3">
-                {isNursingCompletable(nursingBooking.status) && (
+                {isNursingCompletable(nursingBooking.status, nursingBooking.date) && (
                   <button
                     disabled={isCompleting}
                     onClick={handleCompleteNursing}
@@ -989,7 +1088,9 @@ const BookingDetails = () => {
                   </button>
                 )}
 
-                {nursingBooking.status !== 'CANCELLED' && nursingBooking.status !== 'COMPLETED' && (
+                {!['CANCELLED', 'COMPLETED', 'NOT_COMPLETED', 'NO_SHOW'].includes(
+                  resolveEffectiveBookingStatus(nursingBooking.status, nursingBooking.date)
+                ) && (
                   <button
                     disabled={isCancelling || isCompleting}
                     onClick={async () => {
@@ -1058,7 +1159,8 @@ const BookingDetails = () => {
                         Primary Health Concern
                       </span>
                       {(() => {
-                        const cfg = getStatusConfig(appointment.status);
+                        const effectiveOpStatus = resolveEffectiveBookingStatus(appointment.status, appointment.date);
+                        const cfg = getStatusConfig(effectiveOpStatus);
                         return (
                           <span
                             className={cn(
@@ -1069,11 +1171,13 @@ const BookingDetails = () => {
                             <span
                               className={cn(
                                 'w-1.5 h-1.5 rounded-full',
-                                appointment.status === 'COMPLETED'
+                                effectiveOpStatus === 'COMPLETED'
                                   ? 'bg-emerald-500'
-                                  : appointment.status === 'CANCELLED'
+                                  : effectiveOpStatus === 'CANCELLED'
                                   ? 'bg-rose-500'
-                                  : appointment.status === 'IN_CONSULTATION'
+                                  : effectiveOpStatus === 'NOT_COMPLETED' || effectiveOpStatus === 'NO_SHOW'
+                                  ? 'bg-slate-400'
+                                  : effectiveOpStatus === 'IN_CONSULTATION'
                                   ? 'bg-indigo-500 animate-ping'
                                   : 'bg-amber-500 animate-pulse'
                               )}
@@ -1122,8 +1226,29 @@ const BookingDetails = () => {
 
               {/* Dynamic Live Status & Queue Banner Tile */}
               {(() => {
-                const s = (appointment.status || '').toUpperCase().trim();
+                const s = resolveEffectiveBookingStatus(appointment.status, appointment.date);
                 const token = `OP-${(appointment.id || appointment.appointmentId || '').substring(0, 6).toUpperCase()}`;
+
+                if (s === 'NOT_COMPLETED' || s === 'NO_SHOW') {
+                  return (
+                    <div className="bg-slate-100 rounded-3xl p-5 border border-slate-200 flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-slate-200 text-slate-600 flex items-center justify-center shrink-0">
+                        <AlertCircle className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-sm font-extrabold text-slate-900">Not Completed / No Show</h3>
+                          <span className="bg-white text-slate-600 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold border border-slate-200">
+                            {token}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                          The scheduled date ({appointment.date}) for this consultation has passed and it was not completed. Please book a new appointment if you still need care.
+                        </p>
+                      </div>
+                    </div>
+                  );
+                }
 
                 if (s === 'IN_CONSULTATION' || s === 'IN_PROGRESS') {
                   return (
@@ -1290,7 +1415,9 @@ const BookingDetails = () => {
               {/* 3. SCHEDULE & LOGISTICS CARD */}
               <div className="bg-white rounded-3xl p-5 shadow-soft border border-slate-100 space-y-4">
                 <h4 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                  Appointment Schedule & Location
+                  {isVideoConsultationType(appointment.opType)
+                    ? 'Video Consultation Schedule'
+                    : 'Appointment Schedule & Location'}
                 </h4>
 
                 {/* Date & Time Twin Highlight Tiles */}
@@ -1324,38 +1451,72 @@ const BookingDetails = () => {
                   </div>
                 </div>
 
-                {/* Hospital Location (Only if present) */}
-                {appointment.hospitalName && (
-                  <div className="pt-2 border-t border-slate-100 flex items-start gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 mt-0.5">
-                      <MapPin className="w-4 h-4" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
-                        Hospital Location
-                      </span>
-                      <p className="text-xs sm:text-sm font-bold text-slate-800 mt-0.5">
-                        {appointment.hospitalName}
-                      </p>
-                      {appointment.hospitalAddress && (
-                        <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                          {appointment.hospitalAddress}
-                        </p>
-                      )}
+                {/* Care Provider / Hospital Location */}
+                {appointment.hospitalName && (() => {
+                  const isVideo = isVideoConsultationType(appointment.opType);
+                  const mapUrl = isVideo
+                    ? null
+                    : buildGoogleMapsUrl({
+                        latitude: appointment.hospitalLatitude,
+                        longitude: appointment.hospitalLongitude,
+                        query:
+                          appointment.hospitalFullAddress ||
+                          [appointment.hospitalName, appointment.hospitalAddress].filter(Boolean).join(', '),
+                      });
 
-                      <div className="mt-2.5 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={handleStartCall}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-500/20 transition-all active:scale-95 cursor-pointer"
-                        >
-                          <Phone className="w-3.5 h-3.5" />
-                          <span>Call Hospital</span>
-                        </button>
+                  return (
+                    <div className="pt-2 border-t border-slate-100 flex items-start gap-3">
+                      <div className={cn(
+                        'w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5',
+                        isVideo ? 'bg-indigo-50 text-indigo-600' : 'bg-blue-50 text-blue-600'
+                      )}>
+                        {isVideo ? <Video className="w-4 h-4" /> : <MapPin className="w-4 h-4" />}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
+                          {isVideo ? 'Consultation Mode' : 'Hospital Location'}
+                        </span>
+                        <p className="text-xs sm:text-sm font-bold text-slate-800 mt-0.5">
+                          {appointment.hospitalName}
+                        </p>
+                        {isVideo ? (
+                          <p className="text-xs text-indigo-600 font-semibold mt-0.5 leading-relaxed">
+                            Online Video Consultation • Join securely from anywhere
+                          </p>
+                        ) : (
+                          appointment.hospitalAddress && (
+                            <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                              {appointment.hospitalAddress}
+                            </p>
+                          )
+                        )}
+
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={handleStartCall}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-500/20 transition-all active:scale-95 cursor-pointer"
+                          >
+                            <Phone className="w-3.5 h-3.5" />
+                            <span>Call Hospital</span>
+                          </button>
+                          {mapUrl && (
+                            <a
+                              href={mapUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold transition-all active:scale-95"
+                            >
+                              <Navigation className="w-3.5 h-3.5" />
+                              <span>Maps</span>
+                              <ExternalLink className="w-3 h-3 opacity-75" />
+                            </a>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* Reason for Visit (Only if present) */}
                 {appointment.reason && (
@@ -1551,47 +1712,57 @@ const BookingDetails = () => {
               )}
 
               {/* 7. ACTIONS & VIDEO CONSULTATION CALLOUT */}
-              <div className="pt-2 pb-4 space-y-3">
-                {((appointment.opType || '').toLowerCase().includes('video')) && (
-                  <>
-                    {appointment.status === 'COMPLETED' ? (
-                      <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-center">
-                        <p className="text-xs font-bold text-emerald-800">Consultation Completed</p>
-                        <p className="text-[11px] text-emerald-600 mt-0.5">
-                          This video session has concluded. Your prescription and medical notes are available above.
-                        </p>
-                      </div>
-                    ) : appointment.status === 'CANCELLED' ? (
-                      <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-center">
-                        <p className="text-xs font-bold text-rose-800">Consultation Cancelled</p>
-                        <p className="text-[11px] text-rose-600 mt-0.5">
-                          This appointment was cancelled. Please book another appointment if you still require care.
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        <div className="p-3 bg-blue-50/80 rounded-2xl border border-blue-100 text-[11px] text-blue-700 flex items-start gap-2.5">
-                          <Video className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                          <span className="leading-relaxed">
-                            Please ensure your camera and microphone are connected. When ready, click below to enter the secure consultation room.
-                          </span>
-                        </div>
-                        <button
-                          onClick={() => navigate(`/video-consultation/${appointment.id || appointment.appointmentId}`)}
-                          className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold py-4 rounded-2xl shadow-xl shadow-blue-500/25 active:scale-[0.98] transition-all text-sm flex items-center justify-center gap-2"
-                        >
-                          <Video className="w-5 h-5 text-white" />
-                          {appointment.status === 'IN_CONSULTATION'
-                            ? 'Rejoin Video Consultation'
-                            : 'Join Video Consultation'}
-                        </button>
-                      </div>
+              {(() => {
+                const effectiveOpStatus = resolveEffectiveBookingStatus(appointment.status, appointment.date);
+                return (
+                  <div className="pt-2 pb-4 space-y-3">
+                    {isVideoConsultationType(appointment.opType) && (
+                      <>
+                        {effectiveOpStatus === 'COMPLETED' ? (
+                          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-center">
+                            <p className="text-xs font-bold text-emerald-800">Consultation Completed</p>
+                            <p className="text-[11px] text-emerald-600 mt-0.5">
+                              This video session has concluded. Your prescription and medical notes are available above.
+                            </p>
+                          </div>
+                        ) : effectiveOpStatus === 'CANCELLED' ? (
+                          <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-center">
+                            <p className="text-xs font-bold text-rose-800">Consultation Cancelled</p>
+                            <p className="text-[11px] text-rose-600 mt-0.5">
+                              This appointment was cancelled. Please book another appointment if you still require care.
+                            </p>
+                          </div>
+                        ) : effectiveOpStatus === 'NOT_COMPLETED' || effectiveOpStatus === 'NO_SHOW' ? (
+                          <div className="p-4 rounded-2xl bg-slate-100 border border-slate-200 text-center">
+                            <p className="text-xs font-bold text-slate-800">Not Completed / No Show</p>
+                            <p className="text-[11px] text-slate-600 mt-0.5">
+                              This scheduled video consultation has expired. Please book a fresh slot if you still need consultation.
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            <div className="p-3 bg-blue-50/80 rounded-2xl border border-blue-100 text-[11px] text-blue-700 flex items-start gap-2.5">
+                              <Video className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                              <span className="leading-relaxed">
+                                Please ensure your camera and microphone are connected. When ready, click below to enter the secure consultation room.
+                              </span>
+                            </div>
+                            <button
+                              onClick={() => navigate(`/video-consultation/${appointment.id || appointment.appointmentId}`)}
+                              className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold py-4 rounded-2xl shadow-xl shadow-blue-500/25 active:scale-[0.98] transition-all text-sm flex items-center justify-center gap-2"
+                            >
+                              <Video className="w-5 h-5 text-white" />
+                              {effectiveOpStatus === 'IN_CONSULTATION'
+                                ? 'Rejoin Video Consultation'
+                                : 'Join Video Consultation'}
+                            </button>
+                          </div>
+                        )}
+                      </>
                     )}
-                  </>
-                )}
 
-                {/* Prominent Call Hospital Action */}
-                {appointment.status !== 'CANCELLED' && (
+                    {/* Prominent Call Hospital Action */}
+                    {effectiveOpStatus !== 'CANCELLED' && (
                   <button
                     type="button"
                     onClick={handleStartCall}
@@ -1609,12 +1780,14 @@ const BookingDetails = () => {
                   Back to My Bookings
                 </button>
 
-                {(appointment.id || appointment.appointmentId) && (
-                  <p className="text-center text-[10px] text-slate-400 font-mono pt-1">
-                    Booking Reference: <span>{appointment.id || appointment.appointmentId}</span>
-                  </p>
-                )}
-              </div>
+                    {(appointment.id || appointment.appointmentId) && (
+                      <p className="text-center text-[10px] text-slate-400 font-mono pt-1">
+                        Booking Reference: <span>{appointment.id || appointment.appointmentId}</span>
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
             </>
           )}
         </div>

@@ -856,6 +856,8 @@ export const formatLabBookingResponse = (booking: any) => {
     laboratoryId: booking.hospitalId,
     laboratoryName: booking.hospital?.name || 'Laboratory',
     laboratoryAddress,
+    hospitalLatitude: booking.hospital?.latitude ?? null,
+    hospitalLongitude: booking.hospital?.longitude ?? null,
     laboratoryPhone: booking.hospital?.contactPhone || '',
     patientName: booking.patient?.name || '',
     patientPhone: booking.patient?.phone || '',
@@ -891,6 +893,8 @@ export const getMyLabBookings = async (req: Request, res: Response, next: NextFu
             city: true,
             state: true,
             pincode: true,
+            latitude: true,
+            longitude: true,
           }
         },
         patient: { select: { id: true, name: true, phone: true, email: true, gender: true, dob: true, address: true } }
@@ -928,6 +932,8 @@ export const getLabBookingById = async (req: Request, res: Response, next: NextF
             city: true,
             state: true,
             pincode: true,
+            latitude: true,
+            longitude: true,
           }
         }
       }
@@ -958,6 +964,8 @@ export const getLabBookingById = async (req: Request, res: Response, next: NextF
               city: true,
               state: true,
               pincode: true,
+              latitude: true,
+              longitude: true,
             }
           }
         }

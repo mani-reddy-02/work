@@ -100,8 +100,9 @@ app.get('/uploads/avatars/:filename', viewFileHandler('avatars'));
 app.get('/api/v1/files/preview', universalFileProxy);
 app.get('/api/v1/files/view', universalFileProxy);
 
-// Static files strictly for non-sensitive public uploads (e.g. icons)
+// Static files strictly for non-sensitive public uploads (e.g. icons), falling back to Supabase Storage
 app.use('/uploads/icons', express.static(path.join(process.cwd(), 'uploads/icons')));
+app.get('/uploads/icons/:filename', viewFileHandler('icons'));
 
 // Root Route & Health Check
 const defaultFrontendUrl = isProd

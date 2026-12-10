@@ -85,6 +85,8 @@ export interface HomeNursingBookingRecord {
   hospitalName: string;
   hospitalLocation?: string;
   hospitalAddress?: string;
+  hospitalLatitude?: number | null;
+  hospitalLongitude?: number | null;
   hospitalPhone?: string;
   nurseName?: string;
   nurseDesignation?: string;

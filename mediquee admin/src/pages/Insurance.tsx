@@ -110,6 +110,45 @@ const Insurance: React.FC = () => {
 
   // File Upload Ref
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [failedIcons, setFailedIcons] = useState<Record<string, boolean>>({});
+
+  const resolveAdminMediaUrl = (rawUrl?: string | null): string | null => {
+    if (!rawUrl) return null;
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return null;
+    if (/^(https?:\/\/|data:image\/)/i.test(trimmed)) return trimmed;
+    if (trimmed.startsWith('/uploads/') && /^https?:\/\//i.test(API_BASE_URL)) {
+      try {
+        return `${new URL(API_BASE_URL).origin}${trimmed}`;
+      } catch {
+        return trimmed;
+      }
+    }
+    return trimmed;
+  };
+
+  const renderIconNode = (rawUrl?: string | null, keyPrefix = 'row', altText = 'Insurance icon') => {
+    const trimmed = rawUrl?.trim();
+    if (!trimmed) return null;
+    const presetMatch = PRESET_ICONS.find((p) => p.url === trimmed);
+    if (presetMatch) {
+      const PresetIcon = presetMatch.icon;
+      return <PresetIcon className="w-5 h-5 text-blue-600" />;
+    }
+    const resolved = resolveAdminMediaUrl(trimmed);
+    const errKey = `${keyPrefix}:${resolved || trimmed}`;
+    if (!resolved || failedIcons[errKey]) {
+      return <Shield className="w-5 h-5 text-slate-400" />;
+    }
+    return (
+      <img
+        src={resolved}
+        alt={altText}
+        className="w-full h-full object-contain rounded-lg"
+        onError={() => setFailedIcons((prev) => (prev[errKey] ? prev : { ...prev, [errKey]: true }))}
+      />
+    );
+  };
 
   // Debounce search query
   useEffect(() => {
@@ -714,16 +753,8 @@ const Insurance: React.FC = () => {
                       {/* Icon */}
                       <td className="py-3.5 px-4 text-center">
                         {item.icon ? (
-                          <div className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center mx-auto overflow-hidden p-1 shadow-2xs">
-                            <img
-                              src={item.icon}
-                              alt={item.title}
-                              className="w-full h-full object-contain rounded-lg"
-                              onError={(e) => {
-                                // fallback if image fails to render
-                                (e.target as HTMLElement).style.display = 'none';
-                              }}
-                            />
+                          <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center mx-auto overflow-hidden p-1 shadow-2xs">
+                            {renderIconNode(item.icon, `table-${item.id}`, item.title)}
                           </div>
                         ) : (
                           <span className="text-slate-300 text-xs">—</span>
@@ -1178,14 +1209,7 @@ const Insurance: React.FC = () => {
                   {/* Preview Box */}
                   <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200 flex items-center justify-center p-2 shrink-0 shadow-2xs overflow-hidden relative group">
                     {formIcon ? (
-                      <img
-                        src={formIcon}
-                        alt="Icon preview"
-                        className="w-full h-full object-contain rounded-lg"
-                        onError={(e) => {
-                          (e.target as HTMLElement).style.display = 'none';
-                        }}
-                      />
+                      renderIconNode(formIcon, 'modal-preview', 'Icon preview')
                     ) : (
                       <Shield className="w-7 h-7 text-slate-300" />
                     )}

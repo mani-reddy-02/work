@@ -242,19 +242,23 @@ export const getDoctorAvailableSlots = async (req: Request, res: Response, next:
 
     let allSlots: string[] = [];
     let isAvailable = true;
+    const isVideo = typeQuery.includes('VIDEO') || typeQuery === 'DOCTOR' || typeQuery === 'VIDEO-CONSULT' || typeQuery === 'REMOTE';
 
     if (schedule) {
       if (!schedule.isAvailable) {
         isAvailable = false;
         allSlots = [];
       } else {
-        const isVideo = typeQuery.includes('VIDEO') || typeQuery === 'DOCTOR' || typeQuery === 'VIDEO-CONSULT' || typeQuery === 'REMOTE';
         const start = isVideo && schedule.videoStartTime ? schedule.videoStartTime : (isVideo ? '14:00' : schedule.startTime);
         const end = isVideo && schedule.videoEndTime ? schedule.videoEndTime : (isVideo ? '18:00' : schedule.endTime);
         allSlots = generateSlots(start, end, schedule.slotDurationMinutes || 15);
       }
+    } else if (doctorHasAnySchedule === 0 && dayName.toLowerCase() !== 'sunday') {
+      // Fall back to standard Mon-Sat default schedule for doctors without saved schedule rows
+      const start = isVideo ? '14:00' : '09:00';
+      const end = isVideo ? '18:00' : '17:00';
+      allSlots = generateSlots(start, end, 15);
     } else {
-      // No schedule found and no fallback allowed for strict booking
       isAvailable = false;
       allSlots = [];
     }

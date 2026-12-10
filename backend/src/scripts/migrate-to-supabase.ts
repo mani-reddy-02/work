@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { prisma } from '../config/prisma';
 import { storageService, StorageBucket } from '../services/storage.service';
 import { supabaseClient } from '../config/supabase';
+import { processAvatarUpload, processIconUploadToStorage } from '../utils/iconUpload';
 import fs from 'fs';
 import path from 'path';
 
@@ -186,6 +187,85 @@ async function migrate() {
         }
         console.log(`[Synced Settlement Attachment] ${att.fileName} -> ${res.fileUrl}`);
       }
+    }
+  }
+
+  // 7. Offload Inline Base64 User Avatars
+  const inlineAvatarUsers = await prisma.user.findMany({
+    where: {
+      avatar: { startsWith: 'data:image/' },
+    },
+    select: { id: true, name: true },
+  });
+  console.log(`Found ${inlineAvatarUsers.length} users with inline base64 avatars to offload.`);
+
+  for (const stub of inlineAvatarUsers) {
+    try {
+      const full = await prisma.user.findUnique({
+        where: { id: stub.id },
+        select: { avatar: true },
+      });
+      if (!full?.avatar || !full.avatar.startsWith('data:image/')) continue;
+      const uploadedUrl = await processAvatarUpload(full.avatar);
+      if (uploadedUrl && uploadedUrl !== full.avatar) {
+        await prisma.user.update({
+          where: { id: stub.id },
+          data: { avatar: uploadedUrl },
+        });
+        console.log(`[Offloaded Avatar] ${stub.name} -> ${uploadedUrl}`);
+      }
+    } catch (err: any) {
+      console.error(`[Avatar Migration Error] ${stub.name}:`, err?.message || err);
+    }
+  }
+
+  // 8. Sync Insurance Icons to Supabase Public Bucket (`icons`)
+  const insurances = await prisma.insurance.findMany({
+    where: {
+      icon: { not: null },
+    },
+    select: { id: true, title: true, icon: true },
+  });
+  console.log(`Found ${insurances.length} insurance icons to check.`);
+
+  for (const ins of insurances) {
+    try {
+      const rawIcon = ins.icon?.trim();
+      if (!rawIcon) continue;
+
+      if (rawIcon.startsWith('data:image/')) {
+        const uploadedUrl = await processIconUploadToStorage(rawIcon, { prefix: 'insurance', bucket: 'icons' });
+        if (uploadedUrl && uploadedUrl !== rawIcon) {
+          await prisma.insurance.update({ where: { id: ins.id }, data: { icon: uploadedUrl } });
+          console.log(`[Offloaded Insurance Icon] ${ins.title} -> ${uploadedUrl}`);
+        }
+        continue;
+      }
+
+      if (rawIcon.startsWith('/uploads/icons/')) {
+        const fileName = path.basename(rawIcon);
+        const localPath = findLocalFile('icons', fileName);
+        let buffer: Buffer | null = localPath ? fs.readFileSync(localPath) : null;
+
+        if (!buffer) {
+          // If uploaded previously on production (`mediquee.in`), pull once into Supabase CDN so all environments see it
+          const prodUrl = `https://mediquee.in/uploads/icons/${encodeURIComponent(fileName)}`;
+          const upstream = await fetch(prodUrl, { signal: AbortSignal.timeout(8000) });
+          if (upstream.ok) {
+            buffer = Buffer.from(await upstream.arrayBuffer());
+          }
+        }
+
+        if (buffer && buffer.length > 0) {
+          const res = await storageService.uploadFile('icons', fileName, buffer);
+          if (res.isSupabase && res.fileUrl !== rawIcon) {
+            await prisma.insurance.update({ where: { id: ins.id }, data: { icon: res.fileUrl } });
+            console.log(`[Synced Insurance Icon] ${ins.title} -> ${res.fileUrl}`);
+          }
+        }
+      }
+    } catch (err: any) {
+      console.error(`[Insurance Icon Migration Error] ${ins.title}:`, err?.message || err);
     }
   }
 

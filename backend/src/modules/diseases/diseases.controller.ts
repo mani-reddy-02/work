@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../config/prisma';
 import { Role, BusinessType } from '@prisma/client';
 import { calculateHaversineDistanceKm, formatDistanceText, parseGeoParams, getEffectiveCoordinates } from '../../utils/geo';
+import { parseConsultationMode, buildConsultationHospitalFilter } from '../../utils/consultationFilter';
 import { enforceHospitalAccess } from '../../utils/tenantAuth';
 import { processIconUpload } from '../../utils/iconUpload';
 
@@ -9,16 +10,37 @@ function processIcon(iconData: string | undefined): string | undefined {
   return processIconUpload(iconData, { prefix: 'disease' });
 }
 
+const SEXUAL_SPECIALTIES = new Set(['andrology', 'sexology', 'venereology']);
+const SEXUAL_CONDITION_NAMES = new Set([
+  'erectile dysfunction',
+  'sexual dysfunction',
+  'male infertility',
+  'low testosterone',
+  'varicocele',
+  'vaginal infections',
+  'hiv/aids management',
+]);
+const SEXUAL_NAME_PATTERN = /\b(sexual|erectile|impotence|premature ejaculation|libido|testosterone|male infertility|varicocele|vaginal|std|sti|syphilis|gonorrhea|chlamydia|genital herpes|hpv|hiv|aids|venereal)\b/i;
+
+export function isSexualDiseaseCondition(condition: {
+  name?: string | null;
+  specialtyName?: string | null;
+  classification?: string | null;
+}): boolean {
+  if ((condition.classification || '').toUpperCase() === 'SEXUAL') return true;
+  const specLower = (condition.specialtyName || '').trim().toLowerCase();
+  if (SEXUAL_SPECIALTIES.has(specLower)) return true;
+  const nameLower = (condition.name || '').trim().toLowerCase();
+  if (SEXUAL_CONDITION_NAMES.has(nameLower)) return true;
+  return SEXUAL_NAME_PATTERN.test(nameLower);
+}
+
 export const getDiseases = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const hospitalIdQuery = typeof req.query.hospitalId === 'string' ? req.query.hospitalId.trim() : '';
     
-    const consultationType = typeof req.query.consultationType === 'string'
-      ? req.query.consultationType.trim().toLowerCase()
-      : (typeof req.query.type === 'string' ? req.query.type.trim().toLowerCase() : '');
-    const isVideo = consultationType === 'video' || consultationType === 'video_consultation' || consultationType === 'video-consult' || consultationType === 'doctor';
-    const isOp = consultationType === 'op' || consultationType === 'hospital-op' || consultationType === 'normal';
+    const { isVideo, isOp } = parseConsultationMode(req.query.consultationType ?? req.query.type);
 
     const now = new Date();
     const doctorCondition: any = { 
@@ -26,7 +48,8 @@ export const getDiseases = async (req: Request, res: Response, next: NextFunctio
       active: true,
       hospital: {
         verificationStatus: 'APPROVED',
-        cancelledAt: null
+        cancelledAt: null,
+        ...buildConsultationHospitalFilter(isVideo, isOp),
       },
       AND: [
         {
@@ -40,28 +63,6 @@ export const getDiseases = async (req: Request, res: Response, next: NextFunctio
 
     if (hospitalIdQuery) {
       doctorCondition.hospitalId = hospitalIdQuery;
-    }
-
-    if (isVideo) {
-      doctorCondition.hospital = {
-        ...(doctorCondition.hospital || {}),
-        services: { has: 'video_consultation' }
-      };
-      doctorCondition.doctorSchedules = {
-        some: {
-          isAvailable: true,
-          videoStartTime: { not: null }
-        }
-      };
-    } else if (isOp) {
-      doctorCondition.hospital = {
-        ...(doctorCondition.hospital || {}),
-        OR: [
-          { services: { has: 'op_consultation' } },
-          { services: { isEmpty: true } },
-          { businessType: BusinessType.HOSPITAL }
-        ]
-      };
     }
 
     // Fetch active doctors with their departments, specialties, and custom diseases
@@ -122,6 +123,7 @@ export const getDiseases = async (req: Request, res: Response, next: NextFunctio
           conditions: [],
           general: [],
           advanced: [],
+          sexual: [],
           categorical: []
         },
         meta: {
@@ -239,8 +241,9 @@ export const getDiseases = async (req: Request, res: Response, next: NextFunctio
       categoricalMap.get(d.specialtyId).conditions.push(d);
     }
 
-    const general = conditions.filter(c => c.classification === 'GENERAL');
-    const advanced = conditions.filter(c => c.classification === 'ADVANCED');
+    const sexual = conditions.filter(c => isSexualDiseaseCondition(c));
+    const general = conditions.filter(c => !isSexualDiseaseCondition(c) && c.classification === 'GENERAL');
+    const advanced = conditions.filter(c => !isSexualDiseaseCondition(c) && c.classification === 'ADVANCED');
 
     res.json({
       success: true,
@@ -249,6 +252,7 @@ export const getDiseases = async (req: Request, res: Response, next: NextFunctio
         conditions,
         general,
         advanced,
+        sexual,
         categorical: Array.from(categoricalMap.values())
       },
       meta: {
