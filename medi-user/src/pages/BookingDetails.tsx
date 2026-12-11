@@ -38,6 +38,7 @@ import { initiateHospitalCall, getCallStatus, registerCallIntent } from '../lib/
 import { cn } from '../lib/utils';
 import { getDiseaseIconUrl } from '../utils/diseaseIcons';
 import { getTestIcon } from '../lib/optimizedTestIcons';
+import TranslatableText from '../components/TranslatableText';
 import {
   getStatusConfig,
   isNursingCompletable,
@@ -1423,16 +1424,16 @@ const BookingDetails = () => {
                 </h4>
 
                 {/* Date & Time Twin Highlight Tiles */}
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
                       <Calendar className="w-5 h-5" />
                     </div>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
                         Date
                       </span>
-                      <span className="text-[13px] sm:text-sm font-extrabold text-slate-900 block truncate">
+                      <span className="text-[13px] sm:text-sm font-extrabold text-slate-900 block whitespace-normal break-words leading-snug">
                         {appointment.date}
                       </span>
                     </div>
@@ -1442,11 +1443,11 @@ const BookingDetails = () => {
                     <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center shrink-0">
                       <Clock className="w-5 h-5" />
                     </div>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
                         Time Slot
                       </span>
-                      <span className="text-[13px] sm:text-sm font-extrabold text-slate-900 block truncate">
+                      <span className="text-[13px] sm:text-sm font-extrabold text-slate-900 block whitespace-normal break-words leading-snug">
                         {appointment.timeSlot}
                       </span>
                     </div>
@@ -1531,7 +1532,7 @@ const BookingDetails = () => {
                         Reason for Visit
                       </span>
                       <p className="text-xs text-slate-700 font-medium mt-0.5">
-                        {appointment.reason}
+                        <TranslatableText text={appointment.reason} scope="patient" containsPatientData />
                       </p>
                     </div>
                   </div>
@@ -1600,14 +1601,14 @@ const BookingDetails = () => {
 
                   {/* Diagnosis */}
                   {appointment.prescription.diagnosis && (
-                    <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
+                    <div className="bg-slate-50 p-3 rounded-xl border border-slate-100" data-no-translate="true">
                       <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Clinical Diagnosis</span>
                       <p className="text-xs font-bold text-slate-800 mt-0.5">{appointment.prescription.diagnosis}</p>
                     </div>
                   )}
 
                   {/* Prescribed Medications */}
-                  <div className="space-y-2">
+                  <div className="space-y-2" data-no-translate="true">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-slate-700">Prescribed Medications</span>
                       <span className="text-[11px] text-slate-400">
@@ -1652,7 +1653,7 @@ const BookingDetails = () => {
 
                   {/* General Advice */}
                   {appointment.prescription.generalAdvice && (
-                    <div className="space-y-1">
+                    <div className="space-y-1" data-no-translate="true">
                       <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Doctor's Advice</span>
                       <p className="text-xs text-slate-700 bg-amber-50/60 p-3 rounded-xl border border-amber-100 leading-relaxed font-medium">
                         {appointment.prescription.generalAdvice}

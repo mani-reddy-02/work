@@ -5,7 +5,7 @@ import { cn } from '../lib/utils';
 
 const ProfilePreferences = () => {
   const navigate = useNavigate();
-  const { language, setLanguage, fontSize, setFontSize } = usePreferences();
+  const { language, setLanguage, fontSize, setFontSize, isSyncingLanguage } = usePreferences();
 
   return (
     <div className="flex flex-col h-full bg-slate-50 pb-20 overflow-x-hidden">
@@ -23,10 +23,20 @@ const ProfilePreferences = () => {
         
         {/* Language Section */}
         <section className="bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-slate-100">
-          <div className="flex items-center gap-2 mb-4">
-            <Globe className="w-5 h-5 text-blue-500" />
-            <h2 className="text-base sm:text-lg font-bold text-slate-800">Language</h2>
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <div className="flex items-center gap-2">
+              <Globe className="w-5 h-5 text-blue-500" />
+              <h2 className="text-base sm:text-lg font-bold text-slate-800">Language</h2>
+            </div>
+            {isSyncingLanguage && (
+              <span className="text-xs font-medium text-blue-600" role="status">
+                Saving...
+              </span>
+            )}
           </div>
+          <p className="text-xs text-slate-500 mb-3">
+            Changes apply immediately across all screens
+          </p>
           
           <div className="grid grid-cols-2 gap-3 sm:gap-4">
             <button 

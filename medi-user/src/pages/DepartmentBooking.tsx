@@ -31,6 +31,7 @@ import { scrollToTop } from '../utils/scroll';
 import { paymentApi } from '../services/paymentService';
 import { maskPhoneNumber } from '../lib/phoneMask';
 import { startMaskedHospitalCall } from '../lib/callApi';
+import TranslatableText from '../components/TranslatableText';
 
 
 
@@ -3172,7 +3173,7 @@ const DepartmentBooking: React.FC = () => {
 
                   <p className="text-slate-600 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-100">
 
-                    {previewDoctor.bio}
+                    <TranslatableText text={previewDoctor.bio} scope="public" />
 
                   </p>
 

@@ -123,6 +123,7 @@ model User {
   digitalSignature        String?
   prescriptionSettings    Json?
   whatsappConsent         Boolean?              @default(true)
+  preferredLanguage       String?               @default("en")
   inactiveUntil           DateTime?
   inactiveReason          String?
   overrideUpdatedBy       String?

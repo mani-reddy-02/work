@@ -262,7 +262,7 @@ const PendingVerifications: React.FC = () => {
                 <h4 className="font-bold text-slate-900 text-lg leading-tight mb-1 line-clamp-1">{req.name}</h4>
                 <div className="flex items-center text-slate-600 text-sm mb-3">
                   <MapPin className="w-3.5 h-3.5 mr-1" />
-                  <span className="line-clamp-1">{req.city || req.area || 'Location not specified'}</span>
+                  <span className="line-clamp-1">{req.city || req.area || req.hospital?.city || 'Location not specified'}</span>
                 </div>
                 
                 <div className="bg-white border border-slate-100 rounded-lg p-3 text-xs text-slate-600 mb-3 space-y-1.5">
@@ -357,10 +357,10 @@ const PendingVerifications: React.FC = () => {
                   <dl className="space-y-3 text-sm">
                     <div className="grid grid-cols-3"><dt className="text-slate-500">Name</dt><dd className="col-span-2 font-medium text-slate-900">{selectedRequest.name}</dd></div>
                     <div className="grid grid-cols-3"><dt className="text-slate-500">Reg No.</dt><dd className="col-span-2 font-medium text-slate-900">{selectedRequest.registrationNumber || selectedRequest.labLicenseNumber || 'N/A'}</dd></div>
-                    <div className="grid grid-cols-3"><dt className="text-slate-500">Contact</dt><dd className="col-span-2 font-medium text-slate-900">{selectedRequest.contactPhone || 'N/A'}</dd></div>
-                    <div className="grid grid-cols-3"><dt className="text-slate-500">Email</dt><dd className="col-span-2 font-medium text-slate-900">{selectedRequest.contactEmail || selectedRequest.email || 'N/A'}</dd></div>
-                    <div className="grid grid-cols-3"><dt className="text-slate-500">City</dt><dd className="col-span-2 font-medium text-slate-900">{selectedRequest.city || 'N/A'}</dd></div>
-                    <div className="grid grid-cols-3"><dt className="text-slate-500">Address</dt><dd className="col-span-2 font-medium text-slate-900">{selectedRequest.addressLine1 || selectedRequest.address || 'N/A'}</dd></div>
+                    <div className="grid grid-cols-3"><dt className="text-slate-500">Contact</dt><dd className="col-span-2 font-medium text-slate-900">{selectedRequest.contactPhone || selectedRequest.phone || selectedRequest.hospital?.contactPhone || 'N/A'}</dd></div>
+                    <div className="grid grid-cols-3"><dt className="text-slate-500">Email</dt><dd className="col-span-2 font-medium text-slate-900">{selectedRequest.contactEmail || selectedRequest.email || selectedRequest.hospital?.contactEmail || 'N/A'}</dd></div>
+                    <div className="grid grid-cols-3"><dt className="text-slate-500">City</dt><dd className="col-span-2 font-medium text-slate-900">{selectedRequest.city || selectedRequest.hospital?.city || 'N/A'}</dd></div>
+                    <div className="grid grid-cols-3"><dt className="text-slate-500">Address</dt><dd className="col-span-2 font-medium text-slate-900">{selectedRequest.addressLine1 || selectedRequest.address || selectedRequest.hospital?.addressLine1 || 'N/A'}</dd></div>
                     <div className="grid grid-cols-3"><dt className="text-slate-500">Submitted</dt><dd className="col-span-2 font-medium text-slate-900">{format(new Date(selectedRequest.createdAt), 'dd MMM yyyy, h:mm a')}</dd></div>
                     <div className="grid grid-cols-3"><dt className="text-slate-500">Status</dt><dd className="col-span-2 font-bold text-amber-600">PENDING VERIFICATION</dd></div>
                   </dl>

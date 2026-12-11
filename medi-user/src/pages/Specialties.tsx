@@ -20,6 +20,7 @@ import { scrollToTop } from '../utils/scroll';
 import { paymentApi } from '../services/paymentService';
 import { maskPhoneNumber } from '../lib/phoneMask';
 import { startMaskedHospitalCall } from '../lib/callApi';
+import TranslatableText from '../components/TranslatableText';
 
 // --- 5-STEP HOW IT WORKS DATA ---
 const opBookingStepsData = [
@@ -1717,7 +1718,7 @@ const Specialties = () => {
           <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm space-y-2 text-left">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">About the Doctor</h3>
             <p className="text-xs text-slate-600 leading-relaxed font-medium">
-              {doc.bio || doc.consultInfo}
+              <TranslatableText text={doc.bio || doc.consultInfo} scope="public" />
             </p>
           </div>
         )}
@@ -2042,21 +2043,21 @@ const Specialties = () => {
           <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
             Scheduled Date & Time
           </h3>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-center gap-2.5">
               <Calendar className="w-4 h-4 text-blue-600 shrink-0" />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <span className="text-[10px] text-slate-400 uppercase font-bold block">Date</span>
-                <span className="text-xs font-bold text-slate-800 truncate block">
+                <span className="text-xs font-bold text-slate-800 whitespace-normal break-words leading-snug block">
                   {selectedDate}
                 </span>
               </div>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-center gap-2.5">
               <Clock className="w-4 h-4 text-indigo-600 shrink-0" />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <span className="text-[10px] text-slate-400 uppercase font-bold block">Time Slot</span>
-                <span className="text-xs font-bold text-slate-800 truncate block">
+                <span className="text-xs font-bold text-slate-800 whitespace-normal break-words leading-snug block">
                   {selectedTime || '10:00 AM'}
                 </span>
               </div>

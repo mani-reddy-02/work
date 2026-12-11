@@ -10,6 +10,7 @@ export interface UserProfileData {
   avatar?: string;
   role?: string;
   address?: string;
+  preferredLanguage?: 'en' | 'te';
 }
 
 

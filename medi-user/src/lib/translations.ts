@@ -1,6 +1,7 @@
 import { coreAndNavTranslations } from './translations/coreAndNav';
 import { clinicalAndServicesTranslations } from './translations/clinicalAndServices';
 import { infoAndPoliciesTranslations } from './translations/infoAndPolicies';
+import teLocale from '../locales/te.json';
 
 export const enToTe: Record<string, string> = {
   // Navigation & Tabs
@@ -255,4 +256,5 @@ export const enToTe: Record<string, string> = {
   ...coreAndNavTranslations,
   ...clinicalAndServicesTranslations,
   ...infoAndPoliciesTranslations,
+  ...(teLocale as Record<string, string>),
 };

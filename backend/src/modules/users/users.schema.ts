@@ -19,6 +19,7 @@ export const updateProfileSchema = z.object({
     bio: z.string().nullable().optional(),
     digitalSignature: z.string().nullable().optional(),
     prescriptionSettings: z.any().nullable().optional(),
+    preferredLanguage: z.enum(['en', 'te']).optional(),
   }),
 });
 

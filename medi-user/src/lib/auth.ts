@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { updateGlobalProfile } from './profile';
 import { clearNotifications, initializeNotifications } from './notifications';
+import { syncPreferredLanguageFromUser } from './PreferencesContext';
+import { clearSessionTranslationCache } from './translationService';
 
 export interface User {
   id: string;
@@ -59,6 +61,9 @@ const verifySession = async () => {
           gender: data.data.gender || 'Not specified',
           address: data.data.address || '',
         });
+        if (data.data.preferredLanguage === 'te' || (data.data.preferredLanguage === 'en' && !localStorage.getItem('mediquee_preferences'))) {
+          syncPreferredLanguageFromUser(data.data.preferredLanguage);
+        }
       } else {
         throw new Error('Invalid user payload');
       }
@@ -166,6 +171,9 @@ export const useAuth = () => {
             gender: json.data.user.gender || 'Not specified',
             address: json.data.user.address || '',
           });
+          if (json.data.user.preferredLanguage === 'te' || json.data.user.preferredLanguage === 'en') {
+            syncPreferredLanguageFromUser(json.data.user.preferredLanguage);
+          }
         }
 
         initializeNotifications();
@@ -373,6 +381,9 @@ export const useAuth = () => {
             gender: json.data.user.gender || 'Not specified',
             address: json.data.user.address || '',
           });
+          if (json.data.user.preferredLanguage === 'te' || json.data.user.preferredLanguage === 'en') {
+            syncPreferredLanguageFromUser(json.data.user.preferredLanguage);
+          }
         }
 
         initializeNotifications();
@@ -397,6 +408,7 @@ export const useAuth = () => {
 
     localStorage.removeItem('mediquee_token');
     localStorage.setItem('mediquee_is_logged_in', 'false');
+    clearSessionTranslationCache();
     clearNotifications();
     notifyListeners();
   };

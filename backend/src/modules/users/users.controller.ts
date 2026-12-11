@@ -5,6 +5,35 @@ import { Role } from '@prisma/client';
 import { buildPhoneVariants, isSamePhoneNumber } from '../../utils/phone';
 import { processAvatarUpload } from '../../utils/iconUpload';
 
+const fallbackLanguageStore = new Map<string, 'en' | 'te'>();
+
+async function readUserPreferredLanguage(userId: string): Promise<'en' | 'te'> {
+  try {
+    const rows = await prisma.$queryRaw<Array<{ preferredLanguage: string | null }>>`
+      SELECT "preferredLanguage" FROM "User" WHERE "id" = ${userId} LIMIT 1
+    `;
+    const dbLang = rows?.[0]?.preferredLanguage;
+    if (dbLang === 'te' || dbLang === 'en') {
+      return dbLang;
+    }
+  } catch {
+    // Graceful fallback before preferredLanguage SQL migration is applied
+  }
+  return fallbackLanguageStore.get(userId) || 'en';
+}
+
+async function writeUserPreferredLanguage(userId: string, lang: 'en' | 'te'): Promise<'en' | 'te'> {
+  fallbackLanguageStore.set(userId, lang);
+  try {
+    await prisma.$executeRaw`
+      UPDATE "User" SET "preferredLanguage" = ${lang} WHERE "id" = ${userId}
+    `;
+  } catch {
+    // Graceful fallback before preferredLanguage SQL migration is applied
+  }
+  return lang;
+}
+
 export const getMe = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const user = await prisma.user.findUnique({
@@ -115,12 +144,14 @@ export const getMe = async (req: Request, res: Response, next: NextFunction) => 
     const resolvedFee = resolvedConsultationFee !== null && resolvedConsultationFee !== undefined ? resolvedConsultationFee : (isDoctor ? 500 : null);
     const resolvedGender = user.gender || (isDoctor ? 'Male' : null);
     const resolvedDob = user.dob || (isDoctor ? '1988-06-15' : null);
+    const preferredLanguage = await readUserPreferredLanguage(user.id);
 
     const mergedData = {
       ...user,
       dob: resolvedDob,
       dateOfBirth: resolvedDob,
       gender: resolvedGender,
+      preferredLanguage,
       licenseNumber: resolvedLicense,
       registrationNumber: resolvedLicense || user.hospital?.registrationNumber || null,
       qualification: resolvedQual,
@@ -167,6 +198,7 @@ export const updateMe = async (req: Request, res: Response, next: NextFunction) 
       bio,
       digitalSignature,
       prescriptionSettings,
+      preferredLanguage,
     } = req.body;
 
     // Check if phone number is being changed; if so, require verified WhatsApp OTP
@@ -315,6 +347,10 @@ export const updateMe = async (req: Request, res: Response, next: NextFunction) 
       const { WhatsAppOtpService } = await import('../whatsapp/whatsapp-otp.service');
       await WhatsAppOtpService.consumeOtp(trimmedPhone);
     }
+    const resolvedPreferredLanguage =
+      preferredLanguage === 'te' || preferredLanguage === 'en'
+        ? await writeUserPreferredLanguage(userId, preferredLanguage)
+        : await readUserPreferredLanguage(userId);
     const resolvedSpecialization = updatedUser.specialization || updatedUser.department?.name || null;
     const resolvedDesignation = updatedUser.designation || (isDoctor && updatedUser.department?.name ? `Consultant - ${updatedUser.department.name}` : updatedUser.designation);
 
@@ -341,6 +377,7 @@ export const updateMe = async (req: Request, res: Response, next: NextFunction) 
         dob: updatedUser.dob || null,
         dateOfBirth: updatedUser.dob || null,
         gender: updatedUser.gender || (isDoctor ? 'Male' : null),
+        preferredLanguage: resolvedPreferredLanguage,
         licenseNumber: updatedUser.licenseNumber || null,
         licenseDocumentUrl: updatedUser.licenseDocumentUrl || null,
         registrationNumber: updatedUser.licenseNumber || updatedUser.hospital?.registrationNumber || null,

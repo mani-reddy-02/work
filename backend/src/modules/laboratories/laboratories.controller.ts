@@ -654,12 +654,46 @@ export const createHospitalLab = async (req: Request, res: Response, next: NextF
         });
       }
 
+      // Fetch parent hospital details to populate contact and location on the Lab record
+      const parentHospital = await tx.hospital.findUnique({
+        where: { id: hospitalId },
+        select: {
+          services: true,
+          contactPhone: true,
+          contactEmail: true,
+          addressLine1: true,
+          addressLine2: true,
+          area: true,
+          city: true,
+          state: true,
+          pincode: true,
+        }
+      });
+
+      const fullHospitalAddress = [
+        parentHospital?.addressLine1,
+        parentHospital?.addressLine2,
+        parentHospital?.area,
+        parentHospital?.city,
+        parentHospital?.state,
+        parentHospital?.pincode,
+      ]
+        .filter(Boolean)
+        .join(', ');
+
       // 2. Create the Lab record
       const lab = await tx.lab.create({
         data: {
           hospitalId,
           platformDepartmentId: platformDept.id,
           name: `${platformDept.name} Laboratory`,
+          type: 'HOSPITAL_BASED',
+          contactPhone: phone || parentHospital?.contactPhone || null,
+          email: email || parentHospital?.contactEmail || null,
+          city: parentHospital?.city || null,
+          state: parentHospital?.state || null,
+          pinCode: parentHospital?.pincode || null,
+          address: fullHospitalAddress || parentHospital?.addressLine1 || null,
           labLicenseNumber,
           labLicenseDocumentUrl,
           licenseValidUntil: parsedValidUntil,
@@ -691,11 +725,7 @@ export const createHospitalLab = async (req: Request, res: Response, next: NextF
       });
 
       // 4. Update hospital services to ensure lab capabilities are listed
-      const hospital = await tx.hospital.findUnique({
-        where: { id: hospitalId },
-        select: { services: true }
-      });
-      const currentServices = hospital?.services || [];
+      const currentServices = parentHospital?.services || [];
       const neededServices = ['lab_tests', 'diagnostics', 'lab'];
       const updatedServices = Array.from(new Set([...currentServices, ...neededServices]));
       if (updatedServices.length > currentServices.length) {

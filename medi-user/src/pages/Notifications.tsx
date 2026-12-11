@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, CheckCheck, BellRing, Calendar, Video, FlaskConical, Stethoscope, FileText, Trash2 } from 'lucide-react';
 import { useNotifications, type AppNotification } from '../lib/notifications';
 import { cn } from '../lib/utils';
+import TranslatableText from '../components/TranslatableText';
 
 export default function Notifications() {
   const navigate = useNavigate();
@@ -157,11 +158,11 @@ export default function Notifications() {
                       "text-sm sm:text-base truncate",
                       notification.read ? "font-medium text-slate-700" : "font-semibold text-slate-900"
                     )}>
-                      {notification.title}
+                      <TranslatableText text={notification.title} scope="patient" containsPatientData showNotice={false} />
                     </h3>
                   </div>
                   <p className="text-xs sm:text-sm text-slate-600 mb-2 leading-relaxed break-words">
-                    {notification.message}
+                    <TranslatableText text={notification.message} scope="patient" containsPatientData />
                   </p>
                   <p className="text-[11px] sm:text-xs text-slate-400 font-medium">
                     {new Date(notification.createdAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}

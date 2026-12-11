@@ -2568,16 +2568,60 @@ export const getPendingVerifications = async (req: Request, res: Response, next:
       where: { verificationStatus: 'PENDING' },
       include: {
         hospital: {
-          select: { id: true, name: true, city: true, state: true, hospitalShare: true }
+          select: {
+            id: true,
+            name: true,
+            contactPhone: true,
+            contactEmail: true,
+            addressLine1: true,
+            addressLine2: true,
+            area: true,
+            city: true,
+            state: true,
+            pincode: true,
+            registrationNumber: true,
+            hospitalShare: true,
+            departments: {
+              where: { type: 'LAB' },
+              select: { id: true, platformLabDepartmentId: true },
+            },
+            users: {
+              where: { role: 'LAB_ADMIN' },
+              select: { name: true, email: true, phone: true, departmentId: true },
+            },
+          }
         }
       },
       orderBy: { createdAt: 'desc' }
     });
 
-    const hospitalBasedLabs = hospitalBasedLabsRaw.map(lab => ({
-      ...lab,
-      hospitalShare: lab.hospital?.hospitalShare ?? null
-    }));
+    const hospitalBasedLabs = hospitalBasedLabsRaw.map(lab => {
+      const h = lab.hospital;
+      const matchingDept = lab.platformDepartmentId
+        ? h?.departments?.find(d => d.platformLabDepartmentId === lab.platformDepartmentId)
+        : undefined;
+      const matchedAdmin = matchingDept
+        ? h?.users?.find(u => u.departmentId === matchingDept.id)
+        : (h?.users?.length === 1 ? h.users[0] : undefined);
+
+      const fullHospitalAddress = [h?.addressLine1, h?.addressLine2, h?.area, h?.city, h?.state, h?.pincode]
+        .filter(Boolean)
+        .join(', ');
+
+      return {
+        ...lab,
+        hospitalShare: h?.hospitalShare ?? null,
+        registrationNumber: lab.labLicenseNumber || h?.registrationNumber || null,
+        contactPhone: lab.contactPhone || matchedAdmin?.phone || h?.contactPhone || null,
+        contactEmail: lab.email || matchedAdmin?.email || h?.contactEmail || null,
+        email: lab.email || matchedAdmin?.email || h?.contactEmail || null,
+        city: lab.city || h?.city || null,
+        state: lab.state || h?.state || null,
+        area: h?.area || null,
+        addressLine1: lab.address || fullHospitalAddress || h?.addressLine1 || null,
+        address: lab.address || fullHospitalAddress || h?.addressLine1 || null,
+      };
+    });
 
     const [approvedHospitalsCount, approvedLabsCount, totalPartnersCount] = await Promise.all([
       prisma.hospital.count({ where: { verificationStatus: 'APPROVED', businessType: 'HOSPITAL' } }),

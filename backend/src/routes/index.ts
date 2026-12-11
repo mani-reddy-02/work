@@ -35,6 +35,7 @@ import insuranceRoutes from '../modules/insurance/insurance.routes';
 import reviewsRoutes from '../modules/reviews/reviews.routes';
 import callsRoutes from '../modules/exotel/exotel.routes';
 import paymentsRoutes from '../modules/payments/payments.routes';
+import translationRoutes from '../modules/translation/translation.routes';
 import { prisma } from '../config/prisma';
 import { authenticate, requireRole } from '../middleware/auth';
 import { invalidateCatalogOnMutation, withSingleflightCache } from '../utils/responseCache';
@@ -108,5 +109,6 @@ router.use('/reviews', reviewsRoutes);
 router.use('/exotel', callsRoutes);
 router.use('/calls', callsRoutes);
 router.use('/payments', paymentsRoutes);
+router.use('/translation', translationRoutes);
 
 export default router;

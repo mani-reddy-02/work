@@ -53,6 +53,11 @@ const envSchema = z.object({
   PAYU_MERCHANT_SALT: z.string().optional(),
   PAYU_CALLBACK_BASE_URL: z.string().optional(),
   FRONTEND_URL: z.string().optional(),
+  // Google Cloud Translation API v2 (Basic / NMT)
+  GOOGLE_CLOUD_TRANSLATE_API_KEY: z.string().optional(),
+  TRANSLATION_MAX_LENGTH: z.coerce.number().int().min(100).max(10000).default(2000),
+  TRANSLATION_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30000).default(8000),
+  TRANSLATION_CACHE_TTL_MS: z.coerce.number().int().min(60000).default(86400000),
 });
 
 const _env = envSchema.safeParse(process.env);

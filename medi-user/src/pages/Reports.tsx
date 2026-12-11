@@ -500,7 +500,7 @@ Verified Digital Health Record • MediQuee Healthcare Network
               </div>
 
               {/* Findings / Summary */}
-              <div className="mb-5">
+              <div className="mb-5" data-no-translate="true">
                 <h4 className="text-[12px] font-bold text-slate-800 mb-1.5">Clinical Findings & Summary</h4>
                 <div className="p-3 bg-blue-50/50 rounded-xl border border-blue-100/70 text-[11.5px] text-slate-700 leading-relaxed font-medium">
                   {selectedReport.summary || 'Official report verified and archived in your MediQuee health records.'}
