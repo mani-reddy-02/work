@@ -36,7 +36,7 @@ const menuItems = [
   {
     icon: Settings,
     label: 'Language & Appearance',
-    subLabel: 'Manage language and font preferences',
+    subLabel: 'Manage language and font size preferences',
     path: '/profile/preferences',
     colorClass: 'text-indigo-500 bg-indigo-50'
   },

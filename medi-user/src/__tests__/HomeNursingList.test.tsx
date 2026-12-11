@@ -2,6 +2,8 @@ import { render, screen, fireEvent, waitFor } from './test-utils';
 import { expect, test, describe, vi, beforeEach } from 'vitest';
 import HomeNursingList from '../pages/HomeNursingList';
 import { homeNursingApi } from '../lib/homeNursingApi';
+import { paymentApi } from '../services/paymentService';
+import * as scrollUtils from '../utils/scroll';
 import React from 'react';
 
 const mockServiceList = [
@@ -64,14 +66,22 @@ describe('HomeNursingList Component', () => {
   });
 
   test('renders page and services', async () => {
+    const scrollSpy = vi.spyOn(scrollUtils, 'scrollToTop');
     render(<HomeNursingList />);
     expect(screen.getByText('Home Nursing')).toBeInTheDocument();
 
     const serviceButtons = await screen.findAllByText('Select Service');
     expect(serviceButtons.length).toBeGreaterThan(0);
+
+    fireEvent.click(serviceButtons[0]);
+    await waitFor(() => {
+      expect(screen.getByText('Select Hospital / Nurse')).toBeInTheDocument();
+    });
+    expect(scrollSpy).toHaveBeenCalled();
   });
 
-  test('booking and payment flow ensures payment before confirmation', async () => {
+  test('booking submits address details and initiates PayU directly without Complete Payment screen', async () => {
+    const payuSpy = vi.spyOn(paymentApi, 'initiatePayment').mockResolvedValue(undefined as any);
     render(<HomeNursingList />);
 
     // Select first service
@@ -87,22 +97,16 @@ describe('HomeNursingList Component', () => {
     const hospitalSelectButtons = screen.getAllByText('Select');
     fireEvent.click(hospitalSelectButtons[0]);
 
-    // Should now be on FORM view
+    // Should now be on FORM view with Address Setting open
     expect(screen.getByText('Patient Details & Date')).toBeInTheDocument();
+    expect(screen.getByText('Service Address Setting')).toBeInTheDocument();
 
-    // Fill form and submit
-    const nameInput = screen.getByPlaceholderText('Enter patient name');
-    fireEvent.change(nameInput, { target: { value: 'Test Patient' } });
-
-    const phoneInput = screen.getByPlaceholderText('Enter phone number');
-    fireEvent.change(phoneInput, { target: { value: '1234567890' } });
-
-    // Click Add Address button to enable the custom address field
-    const addAddressBtn = screen.getByText('Add Address');
-    fireEvent.click(addAddressBtn);
-
-    const addressInput = screen.getByPlaceholderText('Enter full address');
-    fireEvent.change(addressInput, { target: { value: '123 Main St' } });
+    // Fill form and address fields
+    fireEvent.change(screen.getByPlaceholderText('Enter patient name'), { target: { value: 'Test Patient' } });
+    fireEvent.change(screen.getByPlaceholderText('Enter phone number'), { target: { value: '1234567890' } });
+    fireEvent.change(screen.getByPlaceholderText('Enter full address'), { target: { value: '123 Main St' } });
+    fireEvent.change(screen.getByPlaceholderText('Enter city'), { target: { value: 'Tirupati' } });
+    fireEvent.change(screen.getByPlaceholderText('6-digit pincode'), { target: { value: '517501' } });
 
     const submitBtn = screen.getByText('Proceed to Summary');
     const form = submitBtn.closest('form');
@@ -112,21 +116,26 @@ describe('HomeNursingList Component', () => {
       fireEvent.click(submitBtn);
     }
 
-    // Should be on SUMMARY view
-    expect(screen.getByText('Review Your Booking')).toBeInTheDocument();
+    // Should be on SUMMARY view with updated care location
+    expect(await screen.findByText('Review Your Booking')).toBeInTheDocument();
+    expect(screen.getByText(/Tirupati - 517501/)).toBeInTheDocument();
 
-    const proceedPaymentBtn = screen.getByText('Proceed to Payment');
-    fireEvent.click(proceedPaymentBtn);
+    // Proceed directly to PayU without Complete Payment intermediate screen
+    const payuBtn = screen.getByRole('button', { name: /Proceed to PayU Payment/i });
+    fireEvent.click(payuBtn);
 
-    // Should be on PAYMENT view
-    expect(screen.getByText('Select Payment Method')).toBeInTheDocument();
-
-    // The CONFIRMED state should not be visible yet
+    expect(screen.queryByText('Complete Payment')).not.toBeInTheDocument();
+    expect(screen.queryByText('Select Payment Method')).not.toBeInTheDocument();
     expect(screen.queryByText('Booking Confirmed')).not.toBeInTheDocument();
 
-    // Click Credit Card to pay
-    const creditCardBtn = screen.getByText('Credit / Debit Card');
-    fireEvent.click(creditCardBtn);
+    await waitFor(() => {
+      expect(payuSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          serviceType: 'HOME_NURSING',
+          bookingId: 'booking-1',
+        })
+      );
+    });
   });
 
   test('stays on review screen and displays error banner when backend booking fails', async () => {
@@ -147,28 +156,17 @@ describe('HomeNursingList Component', () => {
     const hospitalSelectButtons = screen.getAllByText('Select');
     fireEvent.click(hospitalSelectButtons[0]);
 
-    const nameInput = screen.getByPlaceholderText('Enter patient name');
-    fireEvent.change(nameInput, { target: { value: 'Test Patient' } });
-
-    const phoneInput = screen.getByPlaceholderText('Enter phone number');
-    fireEvent.change(phoneInput, { target: { value: '1234567890' } });
-
-    const addAddressBtn = screen.getByText('Add Address');
-    fireEvent.click(addAddressBtn);
-
-    const addressInput = screen.getByPlaceholderText('Enter full address');
-    fireEvent.change(addressInput, { target: { value: '123 Main St' } });
+    fireEvent.change(screen.getByPlaceholderText('Enter patient name'), { target: { value: 'Test Patient' } });
+    fireEvent.change(screen.getByPlaceholderText('Enter phone number'), { target: { value: '1234567890' } });
+    fireEvent.change(screen.getByPlaceholderText('Enter full address'), { target: { value: '123 Main St' } });
 
     const submitBtn = screen.getByText('Proceed to Summary');
     const form = submitBtn.closest('form');
     if (form) fireEvent.submit(form);
     else fireEvent.click(submitBtn);
 
-    const proceedPaymentBtn = screen.getByText('Proceed to Payment');
-    fireEvent.click(proceedPaymentBtn);
-
-    const creditCardBtn = screen.getByText('Credit / Debit Card');
-    fireEvent.click(creditCardBtn);
+    const payuBtn = await screen.findByRole('button', { name: /Proceed to PayU Payment/i });
+    fireEvent.click(payuBtn);
 
     await waitFor(() => {
       expect(screen.getByText(/Hospital provider has no nurses available for this slot/i)).toBeInTheDocument();

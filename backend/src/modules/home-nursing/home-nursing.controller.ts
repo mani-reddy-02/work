@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client';
 import { Role } from '@prisma/client';
 import { sendNotification } from '../notifications/notifications.service';
 import { calculateHaversineDistanceKm, formatDistanceText, parseGeoParams, getEffectiveCoordinates } from '../../utils/geo';
-import { maskTrailingPhoneNumber } from '../../utils/phoneCrypto';
+import { maskPhoneNumber, maskTrailingPhoneNumber } from '../../utils/phoneCrypto';
 
 // Generate unique human-readable booking number
 const generateBookingNumber = (): string => {
@@ -217,7 +217,7 @@ export const getNursingServiceById = async (req: Request, res: Response, next: N
         hospitalName: h?.name || 'Registered Hospital',
         location: [h?.area, h?.city].filter(Boolean).join(', ') || 'Hyderabad',
         address: h?.addressLine1 || '',
-        contactPhone: h?.contactPhone || '',
+        contactPhone: h?.contactPhone ? maskPhoneNumber(h.contactPhone) : '',
         logoUrl: h?.logoUrl || null,
         latitude: coords?.latitude ?? (h?.latitude ?? null),
         longitude: coords?.longitude ?? (h?.longitude ?? null),
@@ -321,7 +321,7 @@ export const getNursingServiceProviders = async (req: Request, res: Response, ne
         name: h.name,
         location: [h.area, h.city].filter(Boolean).join(', ') || 'Hyderabad',
         address: h.addressLine1 || '',
-        contactPhone: h.contactPhone || '',
+        contactPhone: h.contactPhone ? maskPhoneNumber(h.contactPhone) : '',
         logoUrl: h.logoUrl,
         rating: h.rating ?? null,
         reviewCount: h.reviewCount ?? 0,
@@ -359,7 +359,6 @@ export const getHospitalNurses = async (req: Request, res: Response, next: NextF
         name: true,
         designation: true,
         avatar: true,
-        phone: true,
       },
       orderBy: { name: 'asc' },
     });
@@ -838,7 +837,7 @@ export const getMyNursingBookings = async (req: Request, res: Response, next: Ne
         hospitalAddress: h?.addressLine1 || '',
         hospitalLatitude: h?.latitude ?? null,
         hospitalLongitude: h?.longitude ?? null,
-        hospitalPhone: h?.contactPhone || '',
+        hospitalPhone: h?.contactPhone ? maskPhoneNumber(h.contactPhone) : '',
         nurseName: n ? n.name : null,
         nurseDesignation: n ? n.designation : null,
         patientName: b.patientName,
@@ -914,7 +913,7 @@ export const getNursingBookingById = async (req: Request, res: Response, next: N
     const nurse = booking.nurseId
       ? await prisma.user.findUnique({
           where: { id: booking.nurseId },
-          select: { id: true, name: true, designation: true, phone: true },
+          select: { id: true, name: true, designation: true },
         })
       : null;
 
@@ -934,10 +933,11 @@ export const getNursingBookingById = async (req: Request, res: Response, next: N
         hospitalLocation: [hospital?.area, hospital?.city].filter(Boolean).join(', ') || 'Hyderabad',
         hospitalLatitude: hospital?.latitude ?? null,
         hospitalLongitude: hospital?.longitude ?? null,
-        hospitalPhone: hospital?.contactPhone || '',
+        hospitalPhone: hospital?.contactPhone
+          ? (req.user?.role === Role.SUPER_ADMIN ? hospital.contactPhone : maskPhoneNumber(hospital.contactPhone))
+          : '',
         nurseName: nurse ? nurse.name : null,
         nurseDesignation: nurse ? nurse.designation : null,
-        nursePhone: nurse ? nurse.phone : null,
         patientName: booking.patientName,
         patientPhone: booking.patientPhone,
         patientEmail: booking.patientEmail,
@@ -1650,7 +1650,7 @@ export const assignNurseToBooking = async (req: Request, res: Response, next: Ne
       userId: updated.userId,
       hospitalId: null,
       title: 'Nurse Assigned to Your Booking',
-      message: `${nurse.name} has been assigned for your ${updated.service.name} on ${formatServiceDateToIST(updated.serviceDate)}. Contact: ${nurse.phone || 'Available via App'}.`,
+      message: `${nurse.name} has been assigned for your ${updated.service.name} on ${formatServiceDateToIST(updated.serviceDate)}.`,
       type: 'appointment',
       metadata: { bookingId: updated.id, nurseId: nurse.id, targetRoles: ['PATIENT'] },
       targetRoles: ['PATIENT']

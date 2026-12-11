@@ -5,6 +5,7 @@ import { checkAndExpireDoctorOverrides, computeDoctorLiveStatus } from './doctor
 import { calculateHaversineDistanceKm, formatDistanceText, parseGeoParams, getEffectiveCoordinates } from '../../utils/geo';
 import { parseConsultationMode, buildConsultationHospitalFilter } from '../../utils/consultationFilter';
 import { extractOptionalUserId } from '../../middleware/auth';
+import { maskPhoneNumber } from '../../utils/phoneCrypto';
 
 const ALL_TIME_SLOTS = [
   '09:00 AM',
@@ -215,7 +216,7 @@ export const getDoctors = async (req: Request, res: Response, next: NextFunction
         hospitalId: doc.hospitalId,
         hospitalName: doc.hospital?.name || 'Not assigned',
         hospitalAddress: doc.hospital?.addressLine1 || doc.hospital?.city || 'Not specified',
-        hospitalPhone: doc.hospital?.contactPhone || undefined,
+        hospitalPhone: doc.hospital?.contactPhone ? maskPhoneNumber(doc.hospital.contactPhone) : undefined,
         hospitalCity: doc.hospital?.city || undefined,
         hospitalLatitude: effectiveCoords?.latitude ?? doc.hospital?.latitude ?? null,
         hospitalLongitude: effectiveCoords?.longitude ?? doc.hospital?.longitude ?? null,
@@ -344,7 +345,7 @@ export const getDoctorById = async (req: Request, res: Response, next: NextFunct
         hospitalId: doctor.hospitalId,
         hospitalName: doctor.hospital?.name || 'Not assigned',
         hospitalAddress: doctor.hospital?.addressLine1 || doctor.hospital?.city || 'Not specified',
-        hospitalPhone: doctor.hospital?.contactPhone || undefined,
+        hospitalPhone: doctor.hospital?.contactPhone ? maskPhoneNumber(doctor.hospital.contactPhone) : undefined,
         hospitalCity: doctor.hospital?.city || undefined,
         departmentId: doctor.departmentId,
         department: doctor.department?.name || 'Not assigned',

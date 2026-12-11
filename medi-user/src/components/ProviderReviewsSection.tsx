@@ -1,15 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Star, 
-  ShieldCheck, 
   Building2, 
-  ThumbsUp, 
-  MessageSquare, 
-  Filter, 
-  Clock, 
-  ChevronRight,
-  RefreshCw,
-  User
+  RefreshCw
 } from 'lucide-react';
 import { reviewsApi, type PublicReview, type PublicReviewsResponse } from '../lib/reviewsApi';
 import { cn } from '../lib/utils';
@@ -48,6 +41,9 @@ export const ProviderReviewsSection: React.FC<ProviderReviewsSectionProps> = ({
 
   const aggregate = data?.aggregate;
   const hasReviews = (aggregate?.totalReviews || 0) > 0;
+  const feedbackReviews = (data?.reviews || []).filter(
+    (rev) => Boolean(rev.comment?.trim()) || Boolean(rev.title?.trim())
+  );
 
   return (
     <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-xs space-y-6">
@@ -188,72 +184,58 @@ export const ProviderReviewsSection: React.FC<ProviderReviewsSectionProps> = ({
             </div>
           )}
 
-          {/* Review List */}
-          <div className="space-y-3.5 divide-y divide-slate-100">
-            {data?.reviews.map((rev) => (
-              <div key={rev.id} className="pt-3.5 first:pt-0 space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xs">
-                      <User className="w-4 h-4" />
+          {/* Review List (shown only for reviews with written feedback) */}
+          {feedbackReviews.length > 0 && (
+            <div className="space-y-3.5 divide-y divide-slate-100">
+              {feedbackReviews.map((rev) => (
+                <div key={rev.id} className="pt-3.5 first:pt-0 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                      <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
+                      <span className="text-xs font-black text-amber-800">{rev.rating}.0</span>
                     </div>
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold text-slate-900">Verified Patient</span>
-                        {rev.isVerified && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-full border border-emerald-200">
-                            <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                            Verified Patient
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[10px] text-slate-400">
-                        {new Date(rev.publishedAt).toLocaleDateString('en-IN', {
-                          day: 'numeric',
-                          month: 'short',
-                          year: 'numeric',
-                        })}
-                      </span>
-                    </div>
+
+                    <span className="text-[10px] text-slate-400">
+                      {new Date(rev.publishedAt).toLocaleDateString('en-IN', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                    </span>
                   </div>
 
-                  <div className="flex items-center gap-1 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
-                    <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-                    <span className="text-xs font-black text-amber-800">{rev.rating}.0</span>
-                  </div>
-                </div>
+                  {rev.title?.trim() && (
+                    <h4 className="font-bold text-xs text-slate-900 leading-snug">{rev.title}</h4>
+                  )}
 
-                {rev.title && (
-                  <h4 className="font-bold text-xs text-slate-900 leading-snug">{rev.title}</h4>
-                )}
-
-                {rev.comment && (
-                  <p className="text-xs text-slate-600 leading-relaxed font-normal">
-                    {rev.comment}
-                  </p>
-                )}
-
-                {/* Official Provider Response */}
-                {rev.officialResponse && (
-                  <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-100 space-y-1">
-                    <div className="flex items-center gap-1 text-blue-800 font-bold text-[11px]">
-                      <Building2 className="w-3 h-3" />
-                      <span>Official Provider Response</span>
-                      <span className="text-[10px] text-blue-500 font-normal">
-                        • {new Date(rev.officialResponse.publishedAt).toLocaleDateString('en-IN', {
-                          day: 'numeric',
-                          month: 'short',
-                        })}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-700 leading-relaxed">
-                      {rev.officialResponse.response}
+                  {rev.comment?.trim() && (
+                    <p className="text-xs text-slate-600 leading-relaxed font-normal">
+                      {rev.comment}
                     </p>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
+                  )}
+
+                  {/* Official Provider Response */}
+                  {rev.officialResponse && (
+                    <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-100 space-y-1">
+                      <div className="flex items-center gap-1 text-blue-800 font-bold text-[11px]">
+                        <Building2 className="w-3 h-3" />
+                        <span>Official Provider Response</span>
+                        <span className="text-[10px] text-blue-500 font-normal">
+                          • {new Date(rev.officialResponse.publishedAt).toLocaleDateString('en-IN', {
+                            day: 'numeric',
+                            month: 'short',
+                          })}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-700 leading-relaxed">
+                        {rev.officialResponse.response}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Pagination Controls */}
           {data && data.pagination.totalPages > 1 && (

@@ -3,6 +3,7 @@ import { expect, test, describe, vi, beforeEach } from 'vitest';
 import HomeSampleList from '../pages/HomeSampleList';
 import React from 'react';
 import { homeSampleCollectionApi } from '../lib/homeSampleCollectionApi';
+import { paymentApi } from '../services/paymentService';
 
 const mockHomeTest = {
   id: 'test-hsc-1',
@@ -90,6 +91,10 @@ describe('HomeSampleList Component', () => {
     vi.spyOn(homeSampleCollectionApi, 'getEligibleLaboratories').mockResolvedValue({ success: true, data: [mockHomeLab as any] });
     vi.spyOn(homeSampleCollectionApi, 'getAvailability').mockResolvedValue({ success: true, data: mockHomeAvailability as any });
     vi.spyOn(homeSampleCollectionApi, 'createBooking').mockResolvedValue({ success: true, data: mockHomeCreatedBooking as any });
+    vi.spyOn(paymentApi, 'cleanupAbandonedPayuCheckout').mockResolvedValue(false);
+    vi.spyOn(paymentApi, 'initiatePayment').mockImplementation(async ({ onSuccess }) => {
+      await onSuccess({});
+    });
   });
 
   test('renders health concerns categories and no top search bar initially', () => {
@@ -147,7 +152,7 @@ describe('HomeSampleList Component', () => {
     expect(toReviewBtn).toBeInTheDocument();
     fireEvent.click(toReviewBtn);
 
-    // Step 4: REVIEW -> Fill patient details, address, payment method, and confirm
+    // Step 4: REVIEW -> Fill patient details, address, and confirm online payment
     await waitFor(() => {
       expect(screen.getByText('Step 4 of 5')).toBeInTheDocument();
       expect(screen.getByText('Review Your Booking')).toBeInTheDocument();
@@ -167,17 +172,22 @@ describe('HomeSampleList Component', () => {
       target: { value: 'Flat 402, Sunshine Heights, Madhapur, Hyderabad 500081' },
     });
 
-    // Select Pay on Collection (COD) or Online
-    expect(screen.getByText(/Pay on Collection/i)).toBeInTheDocument();
-    expect(screen.getByText(/Pay Online/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByText(/Pay on Collection/i));
+    // Payment Mode / Pay on Collection should be removed (online PayU only)
+    expect(screen.queryByText(/Select Payment Mode/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pay on Collection/i)).not.toBeInTheDocument();
 
-    // Confirm & Book
-    const confirmBookBtn = screen.getByRole('button', { name: /Confirm & Book/i });
-    fireEvent.click(confirmBookBtn);
+    // Confirm & Pay
+    const confirmPayBtn = screen.getByRole('button', { name: /Confirm & Pay/i });
+    fireEvent.click(confirmPayBtn);
 
     // Step 5: CONFIRMED -> Verified
     await waitFor(() => {
+      expect(paymentApi.initiatePayment).toHaveBeenCalledWith(
+        expect.objectContaining({
+          serviceType: 'HOME_SAMPLE',
+          bookingId: 'hsc-book-100',
+        })
+      );
       expect(screen.getByText('Step 5 of 5: Confirmed')).toBeInTheDocument();
       expect(screen.getByText('Booking Confirmed')).toBeInTheDocument();
       expect(screen.getByText('MQ-HSC-100')).toBeInTheDocument();

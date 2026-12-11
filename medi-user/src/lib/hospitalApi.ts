@@ -1,4 +1,5 @@
 import { API_BASE_URL } from './apiConfig';
+import { maskPhoneNumber } from './phoneMask';
 
 export interface HospitalRecord {
   id: string;
@@ -179,8 +180,9 @@ export const hospitalApi = {
 
       const hospitals: HospitalRecord[] = (json.data || []).map((h: any) => ({
         ...h,
+        contactPhone: h.contactPhone ? maskPhoneNumber(h.contactPhone) : undefined,
         address: [h.addressLine1, h.area, h.city].filter(Boolean).join(', ') || h.city || 'India',
-        contact: h.contactPhone || '+91 99999 99999',
+        contact: h.contactPhone ? maskPhoneNumber(h.contactPhone) : 'Masked',
         verified: true,
         description: h.description || `${h.name} is a premier healthcare facility offering advanced clinical care and specialized treatments.`
       }));
@@ -202,8 +204,9 @@ export const hospitalApi = {
       const h = json.data;
       const hospital: HospitalRecord = {
         ...h,
+        contactPhone: h.contactPhone ? maskPhoneNumber(h.contactPhone) : undefined,
         address: [h.addressLine1, h.area, h.city].filter(Boolean).join(', ') || h.city || 'India',
-        contact: h.contactPhone || '+91 99999 99999',
+        contact: h.contactPhone ? maskPhoneNumber(h.contactPhone) : 'Masked',
         verified: true,
         description: h.description || `${h.name} is a premier healthcare facility offering advanced clinical care and specialized treatments.`
       };
@@ -238,7 +241,13 @@ export const hospitalApi = {
       if (!res.ok || !json.success) {
         return { success: false, error: json.error?.message || 'Failed to fetch doctors' };
       }
-      return { success: true, data: json.data };
+      const doctors = Array.isArray(json.data)
+        ? json.data.map((d: any) => ({
+            ...d,
+            hospitalPhone: d.hospitalPhone ? maskPhoneNumber(d.hospitalPhone) : d.hospitalPhone,
+          }))
+        : json.data;
+      return { success: true, data: doctors };
     } catch (err: any) {
       return { success: false, error: err.message || 'Network error' };
     }
@@ -280,7 +289,13 @@ export const doctorApi = {
       if (!res.ok || !json.success) {
         return { success: false, error: json.error?.message || 'Failed to fetch doctors' };
       }
-      return { success: true, data: json.data };
+      const doctors = Array.isArray(json.data)
+        ? json.data.map((d: any) => ({
+            ...d,
+            hospitalPhone: d.hospitalPhone ? maskPhoneNumber(d.hospitalPhone) : d.hospitalPhone,
+          }))
+        : json.data;
+      return { success: true, data: doctors };
     } catch (err: any) {
       return { success: false, error: err.message || 'Network error' };
     }
@@ -293,7 +308,13 @@ export const doctorApi = {
       if (!res.ok || !json.success) {
         return { success: false, error: json.error?.message || 'Failed to fetch doctor profile' };
       }
-      return { success: true, data: json.data };
+      const doc = json.data
+        ? {
+            ...json.data,
+            hospitalPhone: json.data.hospitalPhone ? maskPhoneNumber(json.data.hospitalPhone) : json.data.hospitalPhone,
+          }
+        : json.data;
+      return { success: true, data: doc };
     } catch (err: any) {
       return { success: false, error: err.message || 'Network error' };
     }

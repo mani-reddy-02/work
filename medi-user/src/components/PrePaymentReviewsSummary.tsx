@@ -1,15 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Star, 
-  ShieldCheck, 
   Building2, 
   ChevronDown, 
   ChevronUp, 
-  ExternalLink,
-  MessageSquare,
   Sparkles,
-  RefreshCw,
-  User
+  RefreshCw
 } from 'lucide-react';
 import { reviewsApi, type PublicReview, type PublicReviewsResponse } from '../lib/reviewsApi';
 
@@ -30,7 +26,7 @@ export const PrePaymentReviewsSummary: React.FC<PrePaymentReviewsSummaryProps> =
   rating: initialRating,
   reviewCount: initialReviewCount,
   defaultVisibleCount = 2,
-  showReviewTiles = false,
+  showReviewTiles = true,
 }) => {
   const [data, setData] = useState<PublicReviewsResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -66,8 +62,13 @@ export const PrePaymentReviewsSummary: React.FC<PrePaymentReviewsSummaryProps> =
   const effectiveReviewCount = aggregate?.totalReviews ?? initialReviewCount ?? 0;
   const hasReviews = reviews.length > 0;
 
-  const visibleReviews = isExpanded ? reviews : reviews.slice(0, defaultVisibleCount);
-  const remainingCount = Math.max(0, reviews.length - defaultVisibleCount);
+  const feedbackReviews = reviews.filter(
+    (rev) => Boolean(rev.comment?.trim()) || Boolean(rev.title?.trim())
+  );
+  const visibleReviews = isExpanded
+    ? feedbackReviews
+    : feedbackReviews.slice(0, defaultVisibleCount);
+  const remainingCount = Math.max(0, feedbackReviews.length - defaultVisibleCount);
 
   const getTargetTypeLabel = () => {
     switch (targetType) {
@@ -158,58 +159,38 @@ export const PrePaymentReviewsSummary: React.FC<PrePaymentReviewsSummaryProps> =
             </div>
           )}
 
-          {/* Optional Review List Tiles (hidden by default to show only reviews and ratings summary) */}
+          {/* Feedback Cards (shown only when written feedback exists) */}
           {showReviewTiles && visibleReviews.length > 0 && (
             <div className="space-y-2.5 pt-1">
-              {visibleReviews
-                .filter((rev) => (rev.comment && rev.comment.trim()) || (rev.title && rev.title.trim()))
-                .map((rev) => (
+              {visibleReviews.map((rev) => (
                   <div 
                     key={rev.id} 
                     className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-100 hover:border-slate-200 transition-colors space-y-2"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <div className="w-7 h-7 rounded-full bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center shrink-0">
-                          <User className="w-3.5 h-3.5" />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-bold text-slate-800">
-                              {rev.isAnonymous ? 'Verified Patient' : (rev.displayName || 'Verified Patient')}
-                            </span>
-                            {rev.isVerified && (
-                              <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-full border border-emerald-200">
-                                <ShieldCheck className="w-2.5 h-2.5 text-emerald-600" />
-                                Verified
-                              </span>
-                            )}
-                          </div>
-                          <span className="text-[10px] text-slate-400 block">
-                            {new Date(rev.publishedAt).toLocaleDateString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric'
-                            })}
-                          </span>
-                        </div>
-                      </div>
-
+                    <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200/80 shrink-0">
                         <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
                         <span className="text-xs font-black text-amber-800">
                           {rev.rating}.0
                         </span>
                       </div>
+
+                      <span className="text-[10px] text-slate-400">
+                        {new Date(rev.publishedAt).toLocaleDateString('en-IN', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric'
+                        })}
+                      </span>
                     </div>
 
-                    {rev.title && (
+                    {rev.title?.trim() && (
                       <h4 className="text-xs font-bold text-slate-900 leading-snug">
                         {rev.title}
                       </h4>
                     )}
 
-                    {rev.comment && (
+                    {rev.comment?.trim() && (
                       <p className="text-[11px] text-slate-600 leading-relaxed font-normal">
                         {rev.comment}
                       </p>
@@ -230,7 +211,7 @@ export const PrePaymentReviewsSummary: React.FC<PrePaymentReviewsSummaryProps> =
                   </div>
                 ))}
 
-              {reviews.length > defaultVisibleCount && (
+              {feedbackReviews.length > defaultVisibleCount && (
                 <div className="pt-1 text-center">
                   <button
                     type="button"

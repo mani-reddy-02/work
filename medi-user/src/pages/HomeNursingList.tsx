@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import {
   ArrowLeft,
   Search,
@@ -28,7 +28,7 @@ import {
   Check,
   Plus
 } from 'lucide-react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import HowItWorks from '../components/HowItWorks';
 import { useProfile } from '../lib/profile';
 import {
@@ -43,6 +43,7 @@ import { paymentApi } from '../services/paymentService';
 import PrePaymentReviewsSummary from '../components/PrePaymentReviewsSummary';
 import ProviderReviewsModal from '../components/ProviderReviewsModal';
 import { useUIStore } from '../lib/uiStore';
+import { scrollToTop } from '../utils/scroll';
 
 const mockHospitals: NursingProviderRecord[] = [];
 
@@ -86,37 +87,83 @@ const getTomorrowDateString = () => {
 
 const HomeNursingList = () => {
   const navigate = useNavigate();
-  const { profile } = useProfile();
+  const { profile, updateProfile } = useProfile();
   const { userLocation, setNearbyRadiusKm } = useUIStore();
-  
+
   const [savedAddresses, setSavedAddresses] = useState<any[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
   const [isOtherAddress, setIsOtherAddress] = useState(false);
+  const [customAddressType, setCustomAddressType] = useState<'Home' | 'Work' | 'Other'>('Home');
+  const [saveAddressToProfile, setSaveAddressToProfile] = useState(true);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const handleAddressSelected = (addr: any) => {
-    setPatientDetails(prev => ({ ...prev, address: `${addr.street}, ${addr.city}, ${addr.state ? addr.state + ' ' : ''}${addr.pincode}` }));
+    const formatted = [addr.street, addr.city, addr.state, addr.pincode].filter(Boolean).join(', ');
+    setPatientDetails((prev) => ({
+      ...prev,
+      address: formatted,
+      city: addr.city || userLocation.city || prev.city || 'Hyderabad',
+      pincode: addr.pincode || '',
+    }));
   };
 
   useEffect(() => {
     if (profile?.address) {
       try {
         const parsed = JSON.parse(profile.address);
-        if (Array.isArray(parsed)) {
+        if (Array.isArray(parsed) && parsed.length > 0) {
           setSavedAddresses(parsed);
-          if (parsed.length > 0 && !selectedAddressId && !isOtherAddress) {
+          if (!selectedAddressId && !isOtherAddress) {
             setSelectedAddressId(parsed[0].id);
             handleAddressSelected(parsed[0]);
           }
+          return;
         }
-      } catch (e) {}
-    } else {
-      setSavedAddresses([]);
+        if (Array.isArray(parsed)) {
+          setSavedAddresses([]);
+          setIsOtherAddress(true);
+          return;
+        }
+      } catch {
+        const fallbackAddr = [
+          {
+            id: 'default-1',
+            type: 'Home',
+            street: profile.address,
+            city: userLocation.city || '',
+            state: '',
+            pincode: '',
+          },
+        ];
+        setSavedAddresses(fallbackAddr);
+        if (!selectedAddressId && !isOtherAddress) {
+          setSelectedAddressId('default-1');
+          handleAddressSelected(fallbackAddr[0]);
+        }
+        return;
+      }
     }
+    setSavedAddresses([]);
+    setIsOtherAddress(true);
   }, [profile.address]);
 
   const [viewState, setViewState] = useState<
-    'SERVICES' | 'HOSPITALS' | 'FORM' | 'SUMMARY' | 'PAYMENT' | 'CONFIRMED'
+    'SERVICES' | 'HOSPITALS' | 'FORM' | 'SUMMARY' | 'CONFIRMED'
   >('SERVICES');
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (container) {
+      try {
+        container.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      } catch {
+        container.scrollTop = 0;
+      }
+      container.scrollTop = 0;
+    }
+    scrollToTop();
+  }, [viewState]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('All Services');
@@ -152,7 +199,7 @@ const HomeNursingList = () => {
     date: getTomorrowDateString(),
     time: '10:00 AM - 12:00 PM',
     address: '',
-    city: 'Hyderabad',
+    city: userLocation.city || 'Hyderabad',
     pincode: '',
     notes: '',
   });
@@ -285,19 +332,42 @@ const HomeNursingList = () => {
     setPatientDetails((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
-  const handleSubmitForm = (e: any) => {
+  const handleSubmitForm = async (e: any) => {
     e.preventDefault();
+    setFormError(null);
     setBookingError(null);
-    setViewState('SUMMARY');
-  };
 
-  // Real Payment & Booking Creation
-  const handlePayment = async (success: boolean) => {
-    if (!success) {
-      alert('Payment failed or cancelled. Please try again.');
+    if (!patientDetails.address.trim()) {
+      setFormError('Please select or enter a service address.');
       return;
     }
 
+    if (isOtherAddress && saveAddressToProfile && localStorage.getItem('mediquee_token')) {
+      const newEntry = {
+        id: Date.now().toString(),
+        type: customAddressType,
+        street: patientDetails.address.trim(),
+        city: patientDetails.city.trim() || userLocation.city || '',
+        state: '',
+        pincode: patientDetails.pincode.trim(),
+      };
+      const updatedAddresses = [...savedAddresses, newEntry];
+      setSavedAddresses(updatedAddresses);
+      setSelectedAddressId(newEntry.id);
+      setIsOtherAddress(false);
+      handleAddressSelected(newEntry);
+      try {
+        await updateProfile({ address: JSON.stringify(updatedAddresses) });
+      } catch {
+        // Non-blocking profile save
+      }
+    }
+
+    setViewState('SUMMARY');
+  };
+
+  // Direct PayU Payment & Booking Creation
+  const handleProceedToPayU = async () => {
     setIsSubmitting(true);
     setBookingError(null);
 
@@ -305,7 +375,6 @@ const HomeNursingList = () => {
     if (!token) {
       setIsSubmitting(false);
       setBookingError('Please sign in to your account to complete your home nursing booking.');
-      setViewState('SUMMARY');
       return;
     }
 
@@ -322,7 +391,7 @@ const HomeNursingList = () => {
         city: patientDetails.city.trim() || undefined,
         pincode: patientDetails.pincode.trim() || undefined,
         notes: patientDetails.notes.trim() || undefined,
-        paymentMethod: 'CARD',
+        paymentMethod: 'PAYU',
       };
 
       const res = await homeNursingApi.createBooking(payload);
@@ -345,10 +414,9 @@ const HomeNursingList = () => {
               setIsSubmitting(false);
             },
             onFailure: (errMsg) => {
-              setBookingError(`Payment failed or cancelled: ${errMsg}. You can retry or complete the payment.`);
-              setViewState('SUMMARY');
+              setBookingError(`Payment failed or cancelled: ${errMsg}. You can retry your PayU payment below.`);
               setIsSubmitting(false);
-            }
+            },
           });
           return;
         }
@@ -358,12 +426,10 @@ const HomeNursingList = () => {
       } else {
         const errorMsg = res.error || 'Failed to complete home nursing booking. Please try again.';
         setBookingError(errorMsg);
-        setViewState('SUMMARY');
       }
     } catch (err: any) {
       const errorMsg = err.message || 'Error communicating with server. Please try again.';
       setBookingError(errorMsg);
-      setViewState('SUMMARY');
     } finally {
       setIsSubmitting(false);
     }
@@ -392,7 +458,6 @@ const HomeNursingList = () => {
                 } else if (viewState === 'HOSPITALS') setViewState('SERVICES');
                 else if (viewState === 'FORM') setViewState('HOSPITALS');
                 else if (viewState === 'SUMMARY') setViewState('FORM');
-                else if (viewState === 'PAYMENT') setViewState('SUMMARY');
                 else if (viewState === 'CONFIRMED') setViewState('SERVICES');
               }}
               className="p-1 hover:bg-white/20 rounded-full transition-colors"
@@ -438,7 +503,7 @@ const HomeNursingList = () => {
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto pb-24 px-4 pt-6">
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto pb-24 px-4 pt-6">
         <div className="max-w-md md:max-w-5xl mx-auto space-y-6">
           {/* VIEW: SERVICES */}
           {viewState === 'SERVICES' && (
@@ -724,57 +789,177 @@ const HomeNursingList = () => {
                 </div>
 
                 <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-4">
-                  <div className="flex items-center gap-2 border-b border-slate-50 pb-3 mb-2">
-                    <MapPin className="w-4 h-4 text-blue-600" />
-                    <h3 className="text-[13px] font-bold text-slate-800">Select Service Address</h3>
+                  <div className="flex items-center justify-between border-b border-slate-50 pb-3 mb-2 gap-2">
+                    <div className="flex items-center gap-2">
+                      <MapPin className="w-4 h-4 text-blue-600" />
+                      <h3 className="text-[13px] font-bold text-slate-800">Service Address Setting</h3>
+                    </div>
+                    <Link
+                      to="/profile/addresses"
+                      className="text-[11px] font-bold text-blue-600 hover:text-blue-700 hover:underline"
+                    >
+                      Manage Saved
+                    </Link>
                   </div>
-                  
+
+                  {formError && (
+                    <div className="bg-rose-50 border border-rose-200 text-rose-700 px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
+                      <span>{formError}</span>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
                     {savedAddresses.map((addr) => (
-                      <div 
+                      <div
                         key={addr.id}
-                        onClick={() => { setSelectedAddressId(addr.id); setIsOtherAddress(false); handleAddressSelected(addr); }}
-                        className={`p-4 rounded-xl border cursor-pointer transition-all ${selectedAddressId === addr.id && !isOtherAddress ? 'border-blue-500 bg-blue-50/50 shadow-sm' : 'border-slate-200 hover:border-blue-300'}`}
+                        onClick={() => {
+                          setSelectedAddressId(addr.id);
+                          setIsOtherAddress(false);
+                          setFormError(null);
+                          handleAddressSelected(addr);
+                        }}
+                        className={`p-4 rounded-xl border cursor-pointer transition-all ${
+                          selectedAddressId === addr.id && !isOtherAddress
+                            ? 'border-blue-500 bg-blue-50/50 shadow-sm'
+                            : 'border-slate-200 hover:border-blue-300'
+                        }`}
                       >
                         <div className="flex items-start gap-3">
                           <div className="mt-0.5">
                             {selectedAddressId === addr.id && !isOtherAddress ? (
-                              <div className="w-4 h-4 rounded-full bg-blue-500 text-white flex items-center justify-center"><Check className="w-3 h-3" /></div>
+                              <div className="w-4 h-4 rounded-full bg-blue-500 text-white flex items-center justify-center">
+                                <Check className="w-3 h-3" />
+                              </div>
                             ) : (
                               <div className="w-4 h-4 rounded-full border-2 border-slate-300" />
                             )}
                           </div>
-                          <div>
+                          <div className="min-w-0">
                             <h4 className="text-[13px] font-bold text-slate-900">{addr.type}</h4>
-                            <p className="text-[12px] text-slate-600 mt-1">{addr.street}</p>
-                            <p className="text-[12px] text-slate-600">{addr.city}{addr.state ? `, ${addr.state}` : ''} {addr.pincode}</p>
+                            <p className="text-[12px] text-slate-600 mt-1 break-words">{addr.street}</p>
+                            {(addr.city || addr.state || addr.pincode) && (
+                              <p className="text-[12px] text-slate-600">
+                                {[addr.city, addr.state, addr.pincode].filter(Boolean).join(', ')}
+                              </p>
+                            )}
                           </div>
                         </div>
                       </div>
                     ))}
-                    
-                    {savedAddresses.length === 0 && (
-                      <div className="text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                        <p className="text-[12px] text-slate-500 mb-2">No saved addresses</p>
-                      </div>
-                    )}
-                    
-                    <div 
-                      onClick={() => { setSelectedAddressId(null); setIsOtherAddress(true); setPatientDetails(p => ({...p, address: ''})); }}
-                      className={`p-4 rounded-xl border cursor-pointer transition-all flex items-center gap-3 ${isOtherAddress ? 'border-blue-500 bg-blue-50/50 shadow-sm' : 'border-slate-200 hover:border-blue-300'}`}
+
+                    <div
+                      onClick={() => {
+                        setSelectedAddressId(null);
+                        setIsOtherAddress(true);
+                        setFormError(null);
+                        setPatientDetails((p) => ({
+                          ...p,
+                          address: '',
+                          city: userLocation.city || p.city || 'Hyderabad',
+                          pincode: '',
+                        }));
+                      }}
+                      className={`p-4 rounded-xl border cursor-pointer transition-all flex items-center gap-3 ${
+                        isOtherAddress
+                          ? 'border-blue-500 bg-blue-50/50 shadow-sm'
+                          : 'border-slate-200 hover:border-blue-300'
+                      }`}
                     >
-                       <div className="mt-0.5">
-                          {isOtherAddress ? (
-                            <div className="w-4 h-4 rounded-full bg-blue-500 text-white flex items-center justify-center"><Check className="w-3 h-3" /></div>
-                          ) : (
-                            <Plus className="w-4 h-4 text-slate-400" />
-                          )}
-                        </div>
-                        <span className="text-[13px] font-bold text-slate-700">
-                          {savedAddresses.length === 0 ? 'Add Address' : 'Use Other Address'}
-                        </span>
+                      <div className="mt-0.5">
+                        {isOtherAddress ? (
+                          <div className="w-4 h-4 rounded-full bg-blue-500 text-white flex items-center justify-center">
+                            <Check className="w-3 h-3" />
+                          </div>
+                        ) : (
+                          <Plus className="w-4 h-4 text-slate-400" />
+                        )}
+                      </div>
+                      <span className="text-[13px] font-bold text-slate-700">
+                        {savedAddresses.length === 0 ? 'Add Address' : 'Use Other Address'}
+                      </span>
                     </div>
                   </div>
+
+                  {isOtherAddress && (
+                    <div className="pt-3 border-t border-slate-100 space-y-3">
+                      <div>
+                        <span className="block text-[11px] font-bold text-slate-700 mb-1.5">Address Label</span>
+                        <div className="flex items-center gap-2">
+                          {(['Home', 'Work', 'Other'] as const).map((label) => (
+                            <button
+                              key={label}
+                              type="button"
+                              onClick={() => setCustomAddressType(label)}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                                customAddressType === label
+                                  ? 'bg-blue-50 border-blue-500 text-blue-700'
+                                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
+                          Full Address *
+                        </label>
+                        <textarea
+                          name="address"
+                          value={patientDetails.address}
+                          onChange={handlePatientChange}
+                          required
+                          rows={2}
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-[13px] font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-none transition-all"
+                          placeholder="Enter full address"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
+                            City *
+                          </label>
+                          <input
+                            name="city"
+                            value={patientDetails.city}
+                            onChange={handlePatientChange}
+                            required
+                            type="text"
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-[13px] font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
+                            placeholder="Enter city"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
+                            Pincode
+                          </label>
+                          <input
+                            name="pincode"
+                            value={patientDetails.pincode}
+                            onChange={handlePatientChange}
+                            type="text"
+                            maxLength={10}
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-[13px] font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
+                            placeholder="6-digit pincode"
+                          />
+                        </div>
+                      </div>
+
+                      <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer pt-0.5">
+                        <input
+                          type="checkbox"
+                          checked={saveAddressToProfile}
+                          onChange={(e) => setSaveAddressToProfile(e.target.checked)}
+                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        />
+                        <span>Save this address to my profile for future bookings</span>
+                      </label>
+                    </div>
+                  )}
                 </div>
 
                 <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-4">
@@ -796,22 +981,6 @@ const HomeNursingList = () => {
                       placeholder="Enter phone number"
                     />
                   </div>
-                  {isOtherAddress && (
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
-                        Address *
-                      </label>
-                      <textarea
-                        name="address"
-                        value={patientDetails.address}
-                        onChange={handlePatientChange}
-                        required
-                        rows={2}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-[13px] font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-none transition-all"
-                        placeholder="Enter full address"
-                      />
-                    </div>
-                  )}
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
                       Additional Requirements
@@ -917,11 +1086,25 @@ const HomeNursingList = () => {
 
                   <div className="flex items-start gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-100">
                     <MapPin className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="text-[11px] font-bold text-slate-500 mb-1 tracking-wide uppercase">Care Location</p>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <p className="text-[11px] font-bold text-slate-500 tracking-wide uppercase">Care Location</p>
+                        <button
+                          type="button"
+                          onClick={() => setViewState('FORM')}
+                          className="text-[11px] font-bold text-blue-600 hover:underline cursor-pointer"
+                        >
+                          Change Address
+                        </button>
+                      </div>
                       <p className="text-[12px] font-bold text-slate-800 leading-snug">
                         {patientDetails.address || 'Not set'}
                       </p>
+                      {(patientDetails.city || patientDetails.pincode) && (
+                        <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+                          {[patientDetails.city, patientDetails.pincode].filter(Boolean).join(' - ')}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -964,84 +1147,36 @@ const HomeNursingList = () => {
 
               <div className="space-y-3">
                 <button
-                  onClick={() => setViewState('PAYMENT')}
-                  className="w-full flex items-center justify-center bg-[#0055ff] text-white py-3.5 rounded-xl text-[13px] font-bold hover:bg-blue-600 transition-all shadow-lg shadow-blue-500/30"
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={handleProceedToPayU}
+                  className="w-full flex items-center justify-center gap-2 bg-[#0055ff] text-white py-3.5 rounded-xl text-[13px] font-bold hover:bg-blue-600 transition-all shadow-lg shadow-blue-500/30 disabled:opacity-60 cursor-pointer"
                 >
-                  Proceed to Payment
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Redirecting to PayU...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CreditCard className="w-4 h-4" />
+                      <span>
+                        {calculatedPriceNumber > 0
+                          ? `Proceed to PayU Payment (${formattedDisplayPrice})`
+                          : 'Confirm Booking'}
+                      </span>
+                    </>
+                  )}
                 </button>
                 <button
+                  type="button"
+                  disabled={isSubmitting}
                   onClick={() => setViewState('FORM')}
-                  className="w-full flex items-center justify-center bg-white text-slate-700 border border-slate-200 py-3.5 rounded-xl text-[13px] font-bold hover:bg-slate-50 transition-all"
+                  className="w-full flex items-center justify-center bg-white text-slate-700 border border-slate-200 py-3.5 rounded-xl text-[13px] font-bold hover:bg-slate-50 transition-all disabled:opacity-60 cursor-pointer"
                 >
                   Back / Edit Details
                 </button>
               </div>
-            </section>
-          )}
-
-          {/* VIEW: PAYMENT */}
-          {viewState === 'PAYMENT' && (
-            <section className="animate-in fade-in zoom-in-95 duration-300">
-              <h2 className="text-[18px] font-black text-slate-900 mb-4">Complete Payment</h2>
-
-              <div className="bg-blue-50 p-5 rounded-2xl border border-blue-100 mb-6 flex flex-col items-center justify-center text-center relative overflow-hidden">
-                <div className="absolute top-0 left-0 w-20 h-20 bg-blue-100 rounded-br-full -ml-4 -mt-4 opacity-50 pointer-events-none"></div>
-                <div className="absolute bottom-0 right-0 w-20 h-20 bg-blue-100 rounded-tl-full -mr-4 -mb-4 opacity-50 pointer-events-none"></div>
-                <span className="text-[12px] font-bold text-blue-800 mb-1 relative z-10 uppercase tracking-wide">Amount to Pay</span>
-                <span className="text-[28px] font-black text-blue-900 tracking-tight relative z-10">{formattedDisplayPrice}</span>
-              </div>
-
-              <div className="space-y-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-                <p className="text-[13px] font-black text-slate-800 mb-1">
-                  Select Payment Method
-                </p>
-
-                <button
-                  disabled={isSubmitting}
-                  onClick={() => handlePayment(true)}
-                  className="w-full flex items-center justify-between p-4 rounded-xl border-2 border-slate-100 hover:border-[#0055ff] hover:bg-blue-50 transition-all disabled:opacity-50 group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-slate-50 group-hover:bg-white rounded-xl flex items-center justify-center text-slate-600 group-hover:text-[#0055ff] shadow-sm transition-colors border border-slate-100">
-                      <CreditCard className="w-5 h-5" />
-                    </div>
-                    <span className="font-bold text-[14px] text-slate-700 group-hover:text-slate-900">
-                      Credit / Debit Card
-                    </span>
-                  </div>
-                  {isSubmitting ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                  ) : (
-                    <ChevronRight className="w-5 h-5 text-slate-300 group-hover:text-blue-500 transition-colors" />
-                  )}
-                </button>
-
-                <button
-                  disabled={isSubmitting}
-                  onClick={() => handlePayment(true)}
-                  className="w-full flex items-center justify-between p-4 rounded-xl border-2 border-slate-100 hover:border-[#0055ff] hover:bg-blue-50 transition-all disabled:opacity-50 group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-slate-50 group-hover:bg-white rounded-xl flex items-center justify-center text-slate-600 group-hover:text-[#0055ff] shadow-sm transition-colors border border-slate-100">
-                      <Smartphone className="w-5 h-5" />
-                    </div>
-                    <span className="font-bold text-[14px] text-slate-700 group-hover:text-slate-900">UPI (GPay, PhonePe)</span>
-                  </div>
-                  {isSubmitting ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                  ) : (
-                    <ChevronRight className="w-5 h-5 text-slate-300 group-hover:text-blue-500 transition-colors" />
-                  )}
-                </button>
-              </div>
-
-              <button
-                disabled={isSubmitting}
-                onClick={() => handlePayment(false)}
-                className="w-full mt-6 bg-slate-100 text-slate-700 border border-slate-200 py-3.5 rounded-xl text-[13px] font-bold hover:bg-slate-200 transition-all"
-              >
-                Cancel Payment
-              </button>
             </section>
           )}
 

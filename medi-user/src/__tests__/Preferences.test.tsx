@@ -37,11 +37,10 @@ describe('Preferences Component', () => {
     expect(getLang()).toBe('en');
   });
 
-  test('changes font size and style', () => {
+  test('changes font size and omits font style option', () => {
     render(<ProfilePreferences />);
     
     const getFontSize = () => JSON.parse(localStorage.getItem('mediquee_preferences') || '{}').fontSize;
-    const getFontStyle = () => JSON.parse(localStorage.getItem('mediquee_preferences') || '{}').fontStyle;
     
     // Font size
     const smallBtn = screen.getByText('Small');
@@ -53,14 +52,7 @@ describe('Preferences Component', () => {
     fireEvent.click(largeBtn);
     expect(getFontSize()).toBe('large');
 
-    // Font style
-    const serifBtn = screen.getByText('Serif');
-    const sansBtn = screen.getByText('Sans Serif');
-    
-    fireEvent.click(serifBtn);
-    expect(getFontStyle()).toBe('serif');
-    
-    fireEvent.click(sansBtn);
-    expect(getFontStyle()).toBe('sans');
+    // Font style section should not be rendered
+    expect(screen.queryByText('Font Style')).not.toBeInTheDocument();
   });
 });

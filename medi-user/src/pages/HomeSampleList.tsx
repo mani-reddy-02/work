@@ -22,13 +22,12 @@ import {
   Building2,
   AlertCircle,
   RefreshCw,
-  CreditCard,
   ShieldCheck,
   Check,
   Plus,
   Star
 } from 'lucide-react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useProfile } from '../lib/profile';
 import {
   homeSampleCollectionApi,
@@ -43,12 +42,13 @@ import { getTestIcon, getHealthConcernIcon, parseDatePill } from '../lib/optimiz
 import { useUIStore } from '../lib/uiStore';
 import PrePaymentReviewsSummary from '../components/PrePaymentReviewsSummary';
 import ProviderReviewsModal from '../components/ProviderReviewsModal';
+import { scrollToTop } from '../utils/scroll';
 
 const homeSampleStepsData = [
   { id: '01', title: 'Select Test', desc: 'Browse or search diagnostic tests for home sample collection.', icon: TestTube },
   { id: '02', title: 'Select Lab', desc: 'Choose an accredited laboratory partner for home collection.', icon: Building2 },
   { id: '03', title: 'Slot & Time Selection', desc: 'Pick a convenient collection date and doorstep time slot.', icon: Calendar },
-  { id: '04', title: 'Review', desc: 'Provide collection address, patient details, and choose payment method.', icon: FileText },
+  { id: '04', title: 'Review', desc: 'Provide collection address, patient details, and review summary.', icon: FileText },
   { id: '05', title: 'Confirmation Booking', desc: 'Receive instant confirmation and phlebotomist assignment details.', icon: CheckCircle }
 ];
 
@@ -80,15 +80,23 @@ type ViewState =
 
 const HomeSampleList = () => {
   const navigate = useNavigate();
-  const { profile } = useProfile();
+  const { profile, updateProfile } = useProfile();
   const { userLocation, setNearbyRadiusKm } = useUIStore();
   
   const [savedAddresses, setSavedAddresses] = useState<any[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
   const [isOtherAddress, setIsOtherAddress] = useState(false);
+  const [customAddressType, setCustomAddressType] = useState<'Home' | 'Work' | 'Other'>('Home');
+  const [saveAddressToProfile, setSaveAddressToProfile] = useState(true);
 
   const handleAddressSelected = (addr: any) => {
-    setPatientDetails(prev => ({ ...prev, address: `${addr.street}, ${addr.city}, ${addr.state ? addr.state + ' ' : ''}${addr.pincode}` }));
+    const formatted = [addr.street, addr.city, addr.state, addr.pincode].filter(Boolean).join(', ');
+    setPatientDetails(prev => ({
+      ...prev,
+      address: formatted,
+      city: addr.city || userLocation.city || prev.city || 'Hyderabad',
+      pincode: addr.pincode || '',
+    }));
     setSelectedTime('');
   };
 
@@ -96,20 +104,45 @@ const HomeSampleList = () => {
     if (profile?.address) {
       try {
         const parsed = JSON.parse(profile.address);
-        if (Array.isArray(parsed)) {
+        if (Array.isArray(parsed) && parsed.length > 0) {
           setSavedAddresses(parsed);
-          if (parsed.length > 0 && !selectedAddressId && !isOtherAddress) {
+          if (!selectedAddressId && !isOtherAddress) {
             setSelectedAddressId(parsed[0].id);
             handleAddressSelected(parsed[0]);
           }
+          return;
         }
-      } catch (e) {}
-    } else {
-      setSavedAddresses([]);
+        if (Array.isArray(parsed)) {
+          setSavedAddresses([]);
+          setIsOtherAddress(true);
+          return;
+        }
+      } catch {
+        const fallbackAddr = [
+          {
+            id: 'default-1',
+            type: 'Home',
+            street: profile.address,
+            city: userLocation.city || '',
+            state: '',
+            pincode: '',
+            isDefault: true,
+          },
+        ];
+        setSavedAddresses(fallbackAddr);
+        if (!selectedAddressId && !isOtherAddress) {
+          setSelectedAddressId('default-1');
+          handleAddressSelected(fallbackAddr[0]);
+        }
+        return;
+      }
     }
+    setSavedAddresses([]);
+    setIsOtherAddress(true);
   }, [profile.address]);
 
   const [viewState, setViewState] = useState<ViewState>('LIST');
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [showAllPackages, setShowAllPackages] = useState(false);
   const [tests, setTests] = useState<any[]>(initialTests);
@@ -122,6 +155,19 @@ const HomeSampleList = () => {
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [selectedTab, setSelectedTab] = useState('All Tests');
   const [selectedConcern, setSelectedConcern] = useState<string | null>(null);
+
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (container) {
+      if (typeof container.scrollTo === 'function') {
+        container.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      } else {
+        container.scrollTop = 0;
+      }
+      container.scrollTop = 0;
+    }
+    scrollToTop();
+  }, [viewState, selectedConcern]);
   const [categoryTabs, setCategoryTabs] = useState<string[]>([
     'All Tests',
     'Blood Tests',
@@ -164,6 +210,8 @@ const HomeSampleList = () => {
     phone: paramPatientPhone || '',
     email: '',
     address: '',
+    city: userLocation.city || 'Hyderabad',
+    pincode: '',
   });
 
   // Standard 7-day booking horizon independent from slot availability
@@ -198,7 +246,6 @@ const HomeSampleList = () => {
   const slotRequestSeqRef = useRef<number>(0);
 
   // Booking & payment state
-  const [paymentMethod, setPaymentMethod] = useState<'ONLINE' | 'COD'>('ONLINE');
   const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [createdBooking, setCreatedBooking] = useState<LabBookingRecord | null>(null);
@@ -342,12 +389,28 @@ const HomeSampleList = () => {
     }
   }, [userLocation.latitude, userLocation.longitude, userLocation.radiusKm]);
 
+  useEffect(() => {
+    const releaseAbandoned = async () => {
+      const released = await paymentApi.cleanupAbandonedPayuCheckout().catch(() => false);
+      if (released && viewState === 'DATE_TIME' && selectedLab?.id && selectedDate) {
+        loadSlots(selectedLab.id, selectedDate);
+      }
+    };
+    void releaseAbandoned();
+    const handlePageShow = () => {
+      void releaseAbandoned();
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, [viewState, selectedLab?.id, selectedDate]);
+
   // Load slots dynamically when lab or date changes
   const loadSlots = async (labId: string, dateStr: string) => {
     const reqSeq = ++slotRequestSeqRef.current;
     setIsLoadingSlots(true);
     setSlotError(null);
     try {
+      await paymentApi.cleanupAbandonedPayuCheckout().catch(() => false);
       const res = await homeSampleCollectionApi.getAvailability(labId, dateStr);
       if (reqSeq !== slotRequestSeqRef.current) {
         return; // Discard stale response
@@ -483,7 +546,43 @@ const HomeSampleList = () => {
       return;
     }
 
+    const baseAddress = patientDetails.address.trim();
+    const extraCity = patientDetails.city.trim();
+    const extraPincode = patientDetails.pincode.trim();
+    const fullCollectionAddress = isOtherAddress
+      ? [
+          baseAddress,
+          extraCity && !baseAddress.toLowerCase().includes(extraCity.toLowerCase()) ? extraCity : '',
+          extraPincode && !baseAddress.includes(extraPincode) ? extraPincode : '',
+        ]
+          .filter(Boolean)
+          .join(', ')
+      : baseAddress;
+
+    if (isOtherAddress && saveAddressToProfile) {
+      const newEntry = {
+        id: `addr-${Date.now()}`,
+        type: customAddressType,
+        street: baseAddress,
+        city: extraCity,
+        state: '',
+        pincode: extraPincode,
+        isDefault: savedAddresses.length === 0,
+      };
+      const updatedAddresses = [...savedAddresses, newEntry];
+      setSavedAddresses(updatedAddresses);
+      setSelectedAddressId(newEntry.id);
+      setIsOtherAddress(false);
+      setPatientDetails((prev) => ({ ...prev, address: fullCollectionAddress }));
+      try {
+        await updateProfile({ address: JSON.stringify(updatedAddresses) });
+      } catch {
+        // Non-critical if profile persistence fails
+      }
+    }
+
     try {
+      await paymentApi.cleanupAbandonedPayuCheckout().catch(() => false);
       const res = await homeSampleCollectionApi.createBooking({
         testId: selectedItem.id,
         laboratoryId: selectedLab.id,
@@ -494,7 +593,7 @@ const HomeSampleList = () => {
         patientGender: patientDetails.gender,
         patientPhone: patientDetails.phone.trim(),
         patientEmail: patientDetails.email?.trim() || undefined,
-        collectionAddress: patientDetails.address.trim(),
+        collectionAddress: fullCollectionAddress,
       });
 
       if (!res.success || !res.data) {
@@ -738,7 +837,7 @@ const HomeSampleList = () => {
       {/* 5-Step Progress Stepper (Visible across booking steps) */}
       {viewState !== 'STATUS' && renderStepper()}
 
-      <div className="flex-1 overflow-y-auto pb-24">
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto pb-24">
         {/* VIEW: LIST */}
         {viewState === 'LIST' && (
           <div>
@@ -1492,10 +1591,32 @@ const HomeSampleList = () => {
                 <div className="p-5 space-y-4">
                   <div className="flex items-start gap-3">
                     <Building2 className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                    <div>
+                    <div className="flex-1 min-w-0">
                       <p className="text-[11px] font-bold text-slate-400 mb-0.5 tracking-wide uppercase">Laboratory Partner</p>
                       <p className="text-[13px] font-bold text-slate-800">{selectedLab?.name}</p>
                       <p className="text-[11px] font-medium text-slate-500 mt-0.5">{selectedLab?.address || selectedLab?.location}</p>
+                      {selectedLab && (
+                        <div className="mt-1.5">
+                          {selectedLab.rating ? (
+                            <button
+                              type="button"
+                              onClick={() => setReviewModalLab(selectedLab)}
+                              className="inline-flex items-center gap-1 bg-amber-50 hover:bg-amber-100 border border-amber-200/90 px-2 py-0.5 rounded-lg text-[11px] font-bold text-amber-900 transition-colors cursor-pointer"
+                            >
+                              <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                              <span>{Number(selectedLab.rating).toFixed(1)}</span>
+                              <span className="text-amber-700 font-medium">
+                                ({selectedLab.reviewCount || 1} {selectedLab.reviewCount === 1 ? 'review' : 'reviews'})
+                              </span>
+                            </button>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[10px] text-slate-400 font-medium bg-slate-50 border border-slate-200/60 px-2 py-0.5 rounded-md">
+                              <Star className="w-3 h-3 text-slate-300" />
+                              <span>No reviews yet</span>
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                   
@@ -1601,11 +1722,19 @@ const HomeSampleList = () => {
 
                 {/* Doorstep Home Collection Address */}
                 <div className="pt-3 border-t border-slate-100">
-                  <div className="flex items-center gap-1.5 mb-2.5">
-                    <MapPin className="w-3.5 h-3.5 text-blue-600" />
-                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">
-                      Doorstep Collection Address <span className="text-rose-500">*</span>
-                    </label>
+                  <div className="flex items-center justify-between gap-2 mb-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                      <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                        Doorstep Collection Address <span className="text-rose-500">*</span>
+                      </label>
+                    </div>
+                    <Link
+                      to="/profile/addresses"
+                      className="text-[11px] font-bold text-blue-600 hover:text-blue-700 hover:underline"
+                    >
+                      Manage Saved
+                    </Link>
                   </div>
 
                   <div className="grid grid-cols-1 gap-2.5">
@@ -1625,14 +1754,25 @@ const HomeSampleList = () => {
                           </div>
                           <div>
                             <h4 className="text-[12px] font-bold text-slate-900">{addr.type}</h4>
-                            <p className="text-[11px] text-slate-600 mt-0.5">{addr.street}, {addr.city}{addr.state ? `, ${addr.state}` : ''} {addr.pincode}</p>
+                            <p className="text-[11px] text-slate-600 mt-0.5">
+                              {[addr.street, addr.city, addr.state, addr.pincode].filter(Boolean).join(', ')}
+                            </p>
                           </div>
                         </div>
                       </div>
                     ))}
                     
                     <div 
-                      onClick={() => { setSelectedAddressId(null); setIsOtherAddress(true); setPatientDetails(p => ({...p, address: ''})); }}
+                      onClick={() => {
+                        setSelectedAddressId(null);
+                        setIsOtherAddress(true);
+                        setPatientDetails(p => ({
+                          ...p,
+                          address: '',
+                          city: userLocation.city || p.city || 'Hyderabad',
+                          pincode: '',
+                        }));
+                      }}
                       className={`p-3 rounded-xl border cursor-pointer transition-all flex items-center gap-2.5 ${isOtherAddress ? 'border-blue-500 bg-blue-50/50 shadow-xs' : 'border-slate-200 hover:border-blue-300'}`}
                     >
                       <div className="mt-0.5">
@@ -1649,19 +1789,81 @@ const HomeSampleList = () => {
                   </div>
 
                   {isOtherAddress && (
-                    <div className="mt-3">
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        Enter Address Manually <span className="text-rose-500">*</span>
+                    <div className="mt-3 space-y-3 pt-2 border-t border-slate-100">
+                      <div>
+                        <span className="block text-[11px] font-bold text-slate-700 mb-1.5">Address Label</span>
+                        <div className="flex items-center gap-2">
+                          {(['Home', 'Work', 'Other'] as const).map((label) => (
+                            <button
+                              key={label}
+                              type="button"
+                              onClick={() => setCustomAddressType(label)}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                                customAddressType === label
+                                  ? 'bg-blue-50 border-blue-500 text-blue-700'
+                                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Full Address <span className="text-rose-500">*</span>
+                        </label>
+                        <textarea
+                          name="address"
+                          value={patientDetails.address}
+                          onChange={handlePatientChange}
+                          required
+                          rows={2}
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-none transition-all"
+                          placeholder="House/Flat No., Building Name, Street, Area, City, PIN Code"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            City
+                          </label>
+                          <input
+                            name="city"
+                            value={patientDetails.city}
+                            onChange={handlePatientChange}
+                            type="text"
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
+                            placeholder="Enter city"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            Pincode
+                          </label>
+                          <input
+                            name="pincode"
+                            value={patientDetails.pincode}
+                            onChange={handlePatientChange}
+                            type="text"
+                            maxLength={10}
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
+                            placeholder="6-digit pincode"
+                          />
+                        </div>
+                      </div>
+
+                      <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={saveAddressToProfile}
+                          onChange={(e) => setSaveAddressToProfile(e.target.checked)}
+                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        />
+                        <span>Save this address to my profile for future bookings</span>
                       </label>
-                      <textarea
-                        name="address"
-                        value={patientDetails.address}
-                        onChange={handlePatientChange}
-                        required
-                        rows={2}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-none transition-all"
-                        placeholder="House/Flat No., Building Name, Street, Area, City, PIN Code"
-                      />
                     </div>
                   )}
 
@@ -1717,43 +1919,6 @@ const HomeSampleList = () => {
                 </div>
               </div>
 
-              {/* Payment Mode Selection */}
-              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2 mb-6">
-                <h3 className="font-bold text-slate-800 text-xs mb-2">Select Payment Mode</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('ONLINE')}
-                    className={`p-3 rounded-xl border text-left flex items-center justify-between text-xs font-bold transition-colors ${
-                      paymentMethod === 'ONLINE'
-                        ? 'border-blue-600 bg-blue-50 text-blue-700'
-                        : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <CreditCard className="w-4 h-4 text-blue-600" />
-                      <span>Pay Online (UPI / Card)</span>
-                    </div>
-                    {paymentMethod === 'ONLINE' && <Check className="w-3.5 h-3.5 text-blue-600" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('COD')}
-                    className={`p-3 rounded-xl border text-left flex items-center justify-between text-xs font-bold transition-colors ${
-                      paymentMethod === 'COD'
-                        ? 'border-blue-600 bg-blue-50 text-blue-700'
-                        : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <Home className="w-4 h-4 text-emerald-600" />
-                      <span>Pay on Collection</span>
-                    </div>
-                    {paymentMethod === 'COD' && <Check className="w-3.5 h-3.5 text-emerald-600" />}
-                  </button>
-                </div>
-              </div>
-
               <div className="space-y-3">
                 <button
                   disabled={isSubmittingBooking}
@@ -1766,7 +1931,7 @@ const HomeSampleList = () => {
                       <span>Creating Real Booking...</span>
                     </>
                   ) : (
-                    <span>Confirm & Book (₹{effectiveTotal})</span>
+                    <span>Confirm & Pay (₹{effectiveTotal})</span>
                   )}
                 </button>
                 <button

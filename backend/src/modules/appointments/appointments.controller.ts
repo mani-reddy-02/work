@@ -3,7 +3,7 @@ import { prisma } from '../../config/prisma';
 import { Prisma, Role, BookingStatus } from '@prisma/client';
 import { sendNotification } from '../notifications/notifications.service';
 import { checkAndExpireDoctorOverrides } from '../doctors/doctor-override.service';
-import { maskTrailingPhoneNumber } from '../../utils/phoneCrypto';
+import { maskPhoneNumber, maskTrailingPhoneNumber } from '../../utils/phoneCrypto';
 
 export const createAppointment = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -592,6 +592,7 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
     const isExplicitNursingPrefix = /^HN-?/i.test(rawId);
     const cleanId = rawId.replace(/^(OP|LB|HN)-?/i, '');
     const isFullUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanId);
+    const isPatientViewer = userRole === Role.PATIENT || (!userHospitalId && userRole !== Role.SUPER_ADMIN);
     const tenantScopeFilter = userRole === Role.SUPER_ADMIN
       ? {}
       : userHospitalId
@@ -740,7 +741,9 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
             hospitalId: labBooking.hospitalId,
             hospitalName: labBooking.hospital?.name || 'MediQuee Partner Lab',
             hospitalAddress: labBooking.hospital?.addressLine1 || labBooking.hospital?.city,
-            hospitalPhone: labBooking.hospital?.contactPhone,
+            hospitalPhone: labBooking.hospital?.contactPhone
+              ? (isPatientViewer ? maskPhoneNumber(labBooking.hospital.contactPhone) : labBooking.hospital.contactPhone)
+              : undefined,
             doctorId: null,
             doctorName: primaryTestName,
             doctorDesignation: isHomeSample ? 'Home Sample Collection' : 'Diagnostic Laboratory',
@@ -882,7 +885,9 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
             hospitalId: nursingBooking.hospitalId,
             hospitalName: nursingBooking.hospital?.name || 'MediQuee Partner Hospital',
             hospitalAddress: nursingBooking.hospital?.addressLine1 || nursingBooking.hospital?.city,
-            hospitalPhone: nursingBooking.hospital?.contactPhone,
+            hospitalPhone: nursingBooking.hospital?.contactPhone
+              ? (isPatientViewer ? maskPhoneNumber(nursingBooking.hospital.contactPhone) : nursingBooking.hospital.contactPhone)
+              : undefined,
             doctorId: nursingBooking.nurseId,
             doctorName: nursingBooking.nurse?.name ? `Nurse: ${nursingBooking.nurse.name}` : 'Unassigned Nurse',
             doctorDesignation: 'Home Nursing Care',
@@ -926,7 +931,16 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
               city: nursingBooking.city,
               pincode: nursingBooking.pincode,
               notes: nursingBooking.notes,
-              nurse: nursingBooking.nurse,
+              nurse: nursingBooking.nurse
+                ? (isPatientViewer
+                    ? {
+                        id: nursingBooking.nurse.id,
+                        name: nursingBooking.nurse.name,
+                        email: nursingBooking.nurse.email,
+                        avatar: nursingBooking.nurse.avatar,
+                      }
+                    : nursingBooking.nurse)
+                : null,
               totalAmount: nursingBooking.totalAmount,
               paymentStatus: nursingBooking.paymentStatus,
               status: nursingBooking.status
@@ -1072,7 +1086,9 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
         hospitalFullAddress: [booking.hospital.addressLine1, booking.hospital.area, booking.hospital.city, booking.hospital.state, booking.hospital.pincode].filter(Boolean).join(', ') || booking.hospital.name,
         hospitalLatitude: booking.hospital.latitude ?? null,
         hospitalLongitude: booking.hospital.longitude ?? null,
-        hospitalPhone: booking.hospital.contactPhone,
+        hospitalPhone: booking.hospital.contactPhone
+          ? (isPatientViewer ? maskPhoneNumber(booking.hospital.contactPhone) : booking.hospital.contactPhone)
+          : undefined,
         doctorId: booking.doctorId,
         doctorName: booking.doctor.name,
         doctorDesignation: booking.doctor.designation,

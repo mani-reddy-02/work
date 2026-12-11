@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../config/prisma';
 import { Role } from '@prisma/client';
+import { maskPhoneNumber } from '../../utils/phoneCrypto';
 
 export const getPublicHospitals = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -26,7 +27,13 @@ export const getPublicHospitals = async (req: Request, res: Response, next: Next
       orderBy: { name: 'asc' },
     });
 
-    res.json({ success: true, data: hospitals });
+    res.json({
+      success: true,
+      data: hospitals.map((h) => ({
+        ...h,
+        contactPhone: h.contactPhone ? maskPhoneNumber(h.contactPhone) : null,
+      })),
+    });
   } catch (error) {
     next(error);
   }

@@ -163,10 +163,13 @@ describe('Specialties Component - 5-Step Booking Flow (OP Consultation)', () => 
     expect(await screen.findByText(/Eligible Doctors for "Fever"/i)).toBeInTheDocument();
     expect(await screen.findByText('Dr. Sarah Jenkins')).toBeInTheDocument();
 
-    // Doctor with valid phone number has tel: link
-    const callClinicLink = screen.getByTitle(/Call Apollo Speciality Hospital: \+91 40 2360 7777/i);
-    expect(callClinicLink).toBeInTheDocument();
-    expect(callClinicLink.getAttribute('href')).toBe('tel:+91 40 2360 7777');
+    // Doctor with valid phone number shows Call Clinic button without displaying any phone number
+    const callClinicBtn = screen.getByTitle('Call Apollo Speciality Hospital');
+    expect(callClinicBtn).toBeInTheDocument();
+    expect(callClinicBtn.tagName).toBe('BUTTON');
+    expect(callClinicBtn.textContent?.trim()).toBe('Call Clinic');
+    expect(screen.queryByText(/\+91 40 2360 7777/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\*\*\*/)).not.toBeInTheDocument();
 
     // Doctor without phone number has disabled "No Phone" button
     const noPhoneBtn = screen.getByTitle('Contact number unavailable');
@@ -177,9 +180,11 @@ describe('Specialties Component - 5-Step Booking Flow (OP Consultation)', () => 
     const viewDoctorBtns = screen.getAllByRole('button', { name: /View Doctor/i });
     fireEvent.click(viewDoctorBtns[0]);
 
-    // Dedicated doctor details screen opens
+    // Dedicated doctor details screen opens with Doctor & Hospital Reviews & Ratings
     expect(await screen.findByText(/Select This Doctor • Continue to Slot Booking/i)).toBeInTheDocument();
     expect(screen.getByText(/About the Doctor/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Patient Reviews & Ratings/i).length).toBe(2);
+    expect(screen.getByText('Hospital Provider')).toBeInTheDocument();
   });
 
   test('Step 1 -> 5: Complete end-to-end booking flow execution with persisted booking ID', async () => {
@@ -228,7 +233,7 @@ describe('Specialties Component - 5-Step Booking Flow (OP Consultation)', () => 
     expect(await screen.findByText(/Review & Confirm/i)).toBeInTheDocument();
     expect(screen.getByText('Step 4 of 5')).toBeInTheDocument();
     expect(screen.getAllByText('Dr. Sarah Jenkins').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('Apollo Speciality Hospital')).toBeInTheDocument();
+    expect(screen.getAllByText('Apollo Speciality Hospital').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('10:00 AM')).toBeInTheDocument();
     expect(screen.getAllByText('₹600').length).toBeGreaterThanOrEqual(1);
 

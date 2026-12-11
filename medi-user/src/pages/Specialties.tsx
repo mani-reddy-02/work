@@ -18,6 +18,8 @@ import ProviderReviewsModal from '../components/ProviderReviewsModal';
 import { useFamilyMembers, type FamilyMember } from '../lib/familyMembers';
 import { scrollToTop } from '../utils/scroll';
 import { paymentApi } from '../services/paymentService';
+import { maskPhoneNumber } from '../lib/phoneMask';
+import { startMaskedHospitalCall } from '../lib/callApi';
 
 // --- 5-STEP HOW IT WORKS DATA ---
 const opBookingStepsData = [
@@ -1454,17 +1456,22 @@ const Specialties = () => {
                   {/* Actions: View Doctor & Call Clinic */}
                   <div className="space-y-2 pt-1">
                     <div className="grid grid-cols-2 gap-2">
-                      {/* Secondary Action: Call Clinic */}
+                      {/* Secondary Action: Call Clinic (Masked) */}
                       {doc.hospitalPhone ? (
-                        <a
-                          href={`tel:${doc.hospitalPhone}`}
-                          onClick={(e) => e.stopPropagation()}
-                          className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-[11px] sm:text-xs transition-colors shadow-2xs"
-                          title={`Call ${doc.hospitalName}: ${doc.hospitalPhone}`}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void startMaskedHospitalCall(doc.hospitalId, () =>
+                              showNotification('Please sign in to call the clinic via MediQuee Secure Line.')
+                            );
+                          }}
+                          className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-[11px] sm:text-xs transition-colors shadow-2xs cursor-pointer"
+                          title={`Call ${doc.hospitalName}`}
                         >
                           <Phone className="w-3.5 h-3.5 text-emerald-600" />
                           <span>Call Clinic</span>
-                        </a>
+                        </button>
                       ) : (
                         <button
                           disabled
@@ -1500,7 +1507,7 @@ const Specialties = () => {
                           id: doc.hospitalId,
                           name: doc.hospitalName,
                           address: doc.hospitalAddress,
-                          contactPhone: doc.hospitalPhone
+                          contactPhone: doc.hospitalPhone ? maskPhoneNumber(doc.hospitalPhone) : undefined
                         });
                         setSelectedTime('');
                         setView('SELECT_SLOT');
@@ -1635,13 +1642,18 @@ const Specialties = () => {
               )}
               {doc.hospitalPhone && (
                 <div className="mt-2">
-                  <a
-                    href={`tel:${doc.hospitalPhone}`}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200 hover:bg-emerald-100 transition-colors"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void startMaskedHospitalCall(doc.hospitalId, () =>
+                        showNotification('Please sign in to call the clinic via MediQuee Secure Line.')
+                      );
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer"
                   >
                     <Phone className="w-3 h-3 text-emerald-600" />
-                    <span>Call Clinic: {doc.hospitalPhone}</span>
-                  </a>
+                    <span>Call Clinic</span>
+                  </button>
                 </div>
               )}
             </div>
@@ -1710,6 +1722,27 @@ const Specialties = () => {
           </div>
         )}
 
+        {/* Doctor & Hospital Reviews & Ratings */}
+        <PrePaymentReviewsSummary
+          targetType="DOCTOR"
+          targetId={doc.id}
+          providerName={doc.name}
+          rating={doc.rating}
+          reviewCount={doc.reviewCount}
+          defaultVisibleCount={2}
+        />
+
+        {doc.hospitalId && (
+          <PrePaymentReviewsSummary
+            targetType="HOSPITAL"
+            targetId={doc.hospitalId}
+            providerName={doc.hospitalName || 'Partner Hospital'}
+            rating={doc.hospitalRating}
+            reviewCount={doc.hospitalReviewCount}
+            defaultVisibleCount={2}
+          />
+        )}
+
         {/* Action Button: Continue Booking */}
         <div className="pt-2">
           <button
@@ -1720,7 +1753,7 @@ const Specialties = () => {
                 id: doc.hospitalId,
                 name: doc.hospitalName,
                 address: doc.hospitalAddress,
-                contactPhone: doc.hospitalPhone
+                contactPhone: doc.hospitalPhone ? maskPhoneNumber(doc.hospitalPhone) : undefined
               });
               setSelectedTime('');
               setView('SELECT_SLOT');
@@ -1987,10 +2020,18 @@ const Specialties = () => {
                 </span>
               )}
               {selectedDoctor?.hospitalPhone && (
-                <span className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void startMaskedHospitalCall(selectedDoctor.hospitalId, () =>
+                      showNotification('Please sign in to call the clinic via MediQuee Secure Line.')
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 mt-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-[11px] font-bold transition-colors cursor-pointer"
+                >
                   <Phone className="w-3 h-3 text-emerald-600" />
-                  {selectedDoctor.hospitalPhone}
-                </span>
+                  <span>Call Clinic</span>
+                </button>
               )}
             </div>
           </div>
@@ -2157,16 +2198,28 @@ const Specialties = () => {
           </div>
         </div>
 
-        {/* Doctor Reviews & Ratings Section (Pre-Payment Review Stage) */}
+        {/* Doctor & Hospital Reviews & Ratings Section (Pre-Payment Review Stage) */}
         {selectedDoctor && (
-          <PrePaymentReviewsSummary
-            targetType="DOCTOR"
-            targetId={selectedDoctor.id}
-            providerName={selectedDoctor.name}
-            rating={selectedDoctor.rating}
-            reviewCount={selectedDoctor.reviewCount}
-            defaultVisibleCount={2}
-          />
+          <>
+            <PrePaymentReviewsSummary
+              targetType="DOCTOR"
+              targetId={selectedDoctor.id}
+              providerName={selectedDoctor.name}
+              rating={selectedDoctor.rating}
+              reviewCount={selectedDoctor.reviewCount}
+              defaultVisibleCount={2}
+            />
+            {selectedDoctor.hospitalId && (
+              <PrePaymentReviewsSummary
+                targetType="HOSPITAL"
+                targetId={selectedDoctor.hospitalId}
+                providerName={selectedDoctor.hospitalName || selectedHospital?.name || 'Partner Hospital'}
+                rating={selectedDoctor.hospitalRating}
+                reviewCount={selectedDoctor.hospitalReviewCount}
+                defaultVisibleCount={2}
+              />
+            )}
+          </>
         )}
 
         {/* Pricing & Payment Summary */}
@@ -2649,7 +2702,7 @@ const Specialties = () => {
               id: doc.hospitalId,
               name: doc.hospitalName,
               address: doc.hospitalAddress,
-              contactPhone: doc.hospitalPhone
+              contactPhone: doc.hospitalPhone ? maskPhoneNumber(doc.hospitalPhone) : undefined
             });
             setSelectedTime('');
             setView('SELECT_SLOT');

@@ -9,6 +9,7 @@ import { sendNotification } from '../notifications/notifications.service';
 import { LabBookingType, LabBookingStatus, Role } from '@prisma/client';
 import { storageService } from '../../services/storage.service';
 import { validateUploadedDocument } from '../../utils/fileSigning';
+import { maskPhoneNumber } from '../../utils/phoneCrypto';
 
 export const createLabBooking = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -150,11 +151,61 @@ export const createLabBooking = async (req: Request, res: Response, next: NextFu
       }
 
       if (collectionDate && collectionTimeSlot) {
-        // Check for double booking conflict (ignore stale unpaid PAYMENT_PENDING > 10 mins old)
         const dateObj = new Date(collectionDate);
         const nextDay = new Date(dateObj);
         nextDay.setDate(nextDay.getDate() + 1);
-        const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
+
+        // Release any prior unpaid PAYMENT_PENDING draft(s) for this same patient
+        // so abandoning payment never blocks re-selecting the same or another lab slot.
+        if (patientId) {
+          const patientPendingDrafts = await tx.labBooking.findMany({
+            where: {
+              patientId,
+              hospitalId,
+              collectionDate: {
+                gte: dateObj,
+                lt: nextDay,
+              },
+              status: LabBookingStatus.PAYMENT_PENDING,
+            },
+            select: { id: true },
+          });
+
+          if (patientPendingDrafts.length > 0) {
+            const draftIds = patientPendingDrafts.map((d) => d.id);
+            const paidDrafts = await tx.paymentTransaction.findMany({
+              where: {
+                bookingId: { in: draftIds },
+                status: 'PAID',
+              },
+              select: { bookingId: true },
+            });
+            const paidDraftSet = new Set(paidDrafts.map((p) => p.bookingId));
+            const unpaidDraftIds = draftIds.filter((draftId) => !paidDraftSet.has(draftId));
+
+            if (unpaidDraftIds.length > 0) {
+              await tx.paymentTransaction.updateMany({
+                where: {
+                  bookingId: { in: unpaidDraftIds },
+                  status: 'CREATED',
+                },
+                data: {
+                  status: 'CANCELLED',
+                  failureReason: 'Superseded by new lab slot selection',
+                },
+              });
+              await tx.labBooking.deleteMany({
+                where: {
+                  id: { in: unpaidDraftIds },
+                  status: LabBookingStatus.PAYMENT_PENDING,
+                },
+              });
+            }
+          }
+        }
+
+        // Check for double booking conflict (ignore stale unpaid PAYMENT_PENDING > 2 mins old or caller's own drafts)
+        const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
         
         const conflict = await tx.labBooking.findFirst({
           where: {
@@ -166,7 +217,11 @@ export const createLabBooking = async (req: Request, res: Response, next: NextFu
             collectionTimeSlot,
             OR: [
               { status: { notIn: ['CANCELLED', 'PAYMENT_PENDING'] } },
-              { status: 'PAYMENT_PENDING', createdAt: { gte: tenMinutesAgo } }
+              {
+                status: 'PAYMENT_PENDING',
+                createdAt: { gte: twoMinutesAgo },
+                ...(patientId ? { patientId: { not: patientId } } : {})
+              }
             ]
           }
         });
@@ -804,7 +859,7 @@ export const updateLabBookingStatus = async (req: Request, res: Response, next: 
   }
 };
 
-export const formatLabBookingResponse = (booking: any) => {
+export const formatLabBookingResponse = (booking: any, maskHospitalPhone = false) => {
   if (!booking) return booking;
   const tests = booking.items?.map((i: any) => i.labTest?.platformTest).filter(Boolean) || [];
   const testNames = tests.map((t: any) => t.name).filter(Boolean);
@@ -840,8 +895,18 @@ export const formatLabBookingResponse = (booking: any) => {
   const timeStr = booking.collectionTimeSlot || (isHome ? 'Standard Slot' : 'Flexible Hours');
   const bookingNumber = booking.id ? `LB-${booking.id.slice(0, 8).toUpperCase()}` : '';
 
+  const maskedHospital = booking.hospital
+    ? {
+        ...booking.hospital,
+        contactPhone: booking.hospital.contactPhone
+          ? (maskHospitalPhone ? maskPhoneNumber(booking.hospital.contactPhone) : booking.hospital.contactPhone)
+          : booking.hospital.contactPhone,
+      }
+    : booking.hospital;
+
   return {
     ...booking,
+    hospital: maskedHospital,
     bookingId: booking.id,
     bookingNumber,
     type: 'LAB',
@@ -858,7 +923,9 @@ export const formatLabBookingResponse = (booking: any) => {
     laboratoryAddress,
     hospitalLatitude: booking.hospital?.latitude ?? null,
     hospitalLongitude: booking.hospital?.longitude ?? null,
-    laboratoryPhone: booking.hospital?.contactPhone || '',
+    laboratoryPhone: booking.hospital?.contactPhone
+      ? (maskHospitalPhone ? maskPhoneNumber(booking.hospital.contactPhone) : booking.hospital.contactPhone)
+      : '',
     patientName: booking.patient?.name || '',
     patientPhone: booking.patient?.phone || '',
     patientEmail: booking.patient?.email || '',
@@ -902,7 +969,7 @@ export const getMyLabBookings = async (req: Request, res: Response, next: NextFu
       orderBy: { createdAt: 'desc' }
     });
 
-    const formatted = bookings.map(formatLabBookingResponse);
+    const formatted = bookings.map((b) => formatLabBookingResponse(b, true));
     res.json({ success: true, data: formatted });
   } catch (error) {
     next(error);
@@ -985,7 +1052,7 @@ export const getLabBookingById = async (req: Request, res: Response, next: NextF
       return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Unauthorized access to this booking' } });
     }
 
-    const responseData = formatLabBookingResponse(booking);
+    const responseData = formatLabBookingResponse(booking, !isHospitalStaff && !isSuperAdmin);
     res.json({ success: true, data: responseData });
   } catch (error) {
     next(error);

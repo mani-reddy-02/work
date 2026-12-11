@@ -6,6 +6,7 @@ import path from 'path';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { storageService } from '../../services/storage.service';
+import { maskPhoneNumber } from '../../utils/phoneCrypto';
 
 /**
  * Escapes characters for safe HTML template interpolation to prevent XSS.
@@ -602,7 +603,7 @@ export const sendPrescriptionToPatient = async (req: Request, res: Response, nex
     const safePatientGender = escapeHtml(booking.patientGender || 'Unspecified');
     const safeHospitalName = escapeHtml(hospitalName);
     const safeHospitalAddress = escapeHtml(hospital?.addressLine1 || hospital?.city || 'Healthcare Facility');
-    const safeHospitalPhone = escapeHtml(hospital?.contactPhone || 'Registered');
+    const safeHospitalPhone = escapeHtml(hospital?.contactPhone ? maskPhoneNumber(hospital.contactPhone) : 'Registered');
     const safeRxId = escapeHtml(booking.id.slice(0, 8).toUpperCase());
     const safeConsultDateStr = escapeHtml(consultDateStr);
     const safeDoctorName = escapeHtml(doctorName);

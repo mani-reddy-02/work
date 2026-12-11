@@ -5,6 +5,23 @@ import type {
   LabBookingRecord,
 } from './labTestApi';
 import { API_BASE_URL } from './apiConfig';
+import { maskPhoneNumber } from './phoneMask';
+
+const maskHomeSampleBookingPhone = (b: any) =>
+  b
+    ? {
+        ...b,
+        laboratoryPhone: b.laboratoryPhone ? maskPhoneNumber(b.laboratoryPhone) : b.laboratoryPhone,
+        hospital: b.hospital
+          ? {
+              ...b.hospital,
+              contactPhone: b.hospital.contactPhone
+                ? maskPhoneNumber(b.hospital.contactPhone)
+                : b.hospital.contactPhone,
+            }
+          : b.hospital,
+      }
+    : b;
 
 export type { LabTestRecord, LaboratoryRecord, LaboratoryAvailability, LabBookingRecord };
 
@@ -163,7 +180,13 @@ export const homeSampleCollectionApi = {
       if (!res.ok || !json.success) {
         return { success: false, error: json.error?.message || 'Failed to load laboratories for test' };
       }
-      return { success: true, data: json.data };
+      const labs = Array.isArray(json.data)
+        ? json.data.map((l: any) => ({
+            ...l,
+            contactPhone: l.contactPhone ? maskPhoneNumber(l.contactPhone) : l.contactPhone,
+          }))
+        : json.data;
+      return { success: true, data: labs };
     } catch (err: any) {
       return { success: false, error: err.message || 'Unable to connect to the server' };
     }
@@ -213,7 +236,7 @@ export const homeSampleCollectionApi = {
           error: json.error?.message || 'Failed to create home sample collection booking',
         };
       }
-      return { success: true, data: json.data };
+      return { success: true, data: maskHomeSampleBookingPhone(json.data) };
     } catch (err: any) {
       return { success: false, error: err.message || 'Network error creating booking' };
     }
@@ -231,7 +254,8 @@ export const homeSampleCollectionApi = {
       if (!res.ok || !json.success) {
         return { success: false, error: json.error?.message || 'Failed to load home sample bookings' };
       }
-      return { success: true, data: json.data };
+      const bookings = Array.isArray(json.data) ? json.data.map(maskHomeSampleBookingPhone) : json.data;
+      return { success: true, data: bookings };
     } catch (err: any) {
       return { success: false, error: err.message || 'Network error loading bookings' };
     }
@@ -249,7 +273,7 @@ export const homeSampleCollectionApi = {
       if (!res.ok || !json.success) {
         return { success: false, error: json.error?.message || 'Failed to load booking details' };
       }
-      return { success: true, data: json.data };
+      return { success: true, data: maskHomeSampleBookingPhone(json.data) };
     } catch (err: any) {
       return { success: false, error: err.message || 'Network error loading booking details' };
     }

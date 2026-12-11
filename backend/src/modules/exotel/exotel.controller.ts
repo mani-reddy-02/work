@@ -70,10 +70,11 @@ export async function registerIntentHandler(req: Request, res: Response) {
       });
     }
 
-    const { bookingId, bookingType, direction } = req.body;
+    const { bookingId, hospitalId, bookingType, direction } = req.body;
 
     const result = await callService.registerCallIntent({
       bookingId,
+      hospitalId,
       bookingType,
       direction,
       userId,

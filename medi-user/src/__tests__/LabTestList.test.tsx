@@ -3,6 +3,7 @@ import { expect, test, describe, vi, beforeEach } from 'vitest';
 import LabTestList from '../pages/LabTestList';
 import React from 'react';
 import { labTestApi, labBookingApi } from '../lib/labTestApi';
+import { paymentApi } from '../services/paymentService';
 
 const mockTest = {
   id: 'test-101',
@@ -164,10 +165,10 @@ describe('LabTestList Component', () => {
     fireEvent.change(nameInput, { target: { value: 'Jane Doe' } });
     fireEvent.change(phoneInput, { target: { value: '9876543210' } });
 
-    // Verify summary & payment options
+    // Verify summary & absence of Payment Mode tile
     expect(screen.getAllByText('Apollo Diagnostics Centre').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Total Payable')).toBeInTheDocument();
-    expect(screen.getByText(/Pay Online/i)).toBeInTheDocument();
+    expect(screen.queryByText('Payment Mode')).not.toBeInTheDocument();
     expect(screen.queryByText(/Pay on Collection/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Pay on Lab/i)).not.toBeInTheDocument();
 
@@ -182,5 +183,26 @@ describe('LabTestList Component', () => {
       expect(screen.getByText('LB-999')).toBeInTheDocument();
     });
   }, 15000);
+
+  test('releases abandoned PayU checkout draft before loading slots so slot remains available', async () => {
+    const cleanupSpy = vi.spyOn(paymentApi, 'cleanupAbandonedPayuCheckout').mockResolvedValue(true);
+
+    render(<LabTestList />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Complete Blood Count (CBC)')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Complete Blood Count (CBC)'));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Continue to Date & Slot/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Continue to Date & Slot/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('09:00 AM')).toBeInTheDocument();
+    });
+    expect(cleanupSpy).toHaveBeenCalled();
+  });
 });
 

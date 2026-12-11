@@ -1,12 +1,11 @@
-import { useState } from 'react';
-import { ChevronLeft, Globe, Type, Maximize } from 'lucide-react';
+import { ChevronLeft, Globe, Maximize } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { usePreferences } from '../lib/PreferencesContext';
 import { cn } from '../lib/utils';
 
 const ProfilePreferences = () => {
   const navigate = useNavigate();
-  const { language, setLanguage, fontSize, setFontSize, fontStyle, setFontStyle } = usePreferences();
+  const { language, setLanguage, fontSize, setFontSize } = usePreferences();
 
   return (
     <div className="flex flex-col h-full bg-slate-50 pb-20 overflow-x-hidden">
@@ -43,35 +42,6 @@ const ProfilePreferences = () => {
             >
               <span className={cn("text-base sm:text-lg font-bold", language === 'te' ? 'text-primary' : 'text-slate-700')}>తెలుగు</span>
               <span className="text-xs text-slate-400">Telugu</span>
-            </button>
-          </div>
-        </section>
-
-        {/* Font Style Section */}
-        <section className="bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-slate-100">
-          <div className="flex items-center gap-2 mb-4">
-            <Type className="w-5 h-5 text-purple-500" />
-            <h2 className="text-base sm:text-lg font-bold text-slate-800">Font Style</h2>
-          </div>
-          
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
-            <button 
-              onClick={() => setFontStyle('default')}
-              className={cn("py-3 px-2 rounded-xl border-2 transition-all text-xs sm:text-sm font-medium font-default cursor-pointer", fontStyle === 'default' ? 'border-purple-500 bg-purple-50 text-purple-700' : 'border-slate-100 text-slate-600 hover:border-slate-200')}
-            >
-              Default
-            </button>
-            <button 
-              onClick={() => setFontStyle('sans')}
-              className={cn("py-3 px-2 rounded-xl border-2 transition-all text-xs sm:text-sm font-medium font-sans cursor-pointer", fontStyle === 'sans' ? 'border-purple-500 bg-purple-50 text-purple-700' : 'border-slate-100 text-slate-600 hover:border-slate-200')}
-            >
-              Sans Serif
-            </button>
-            <button 
-              onClick={() => setFontStyle('serif')}
-              className={cn("py-3 px-2 rounded-xl border-2 transition-all text-xs sm:text-sm font-medium font-serif cursor-pointer", fontStyle === 'serif' ? 'border-purple-500 bg-purple-50 text-purple-700' : 'border-slate-100 text-slate-600 hover:border-slate-200')}
-            >
-              Serif
             </button>
           </div>
         </section>

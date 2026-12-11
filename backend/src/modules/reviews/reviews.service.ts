@@ -1966,14 +1966,20 @@ export class ReviewsService {
           }
         }).catch(() => null);
       } else if (targetType === 'LABORATORY') {
-        // Try updating Lab, or Hospital if laboratory is registered as Hospital businessType
-        await tx.lab.update({
+        // Check whether targetId belongs to Lab or Hospital before updating so PostgreSQL tx never aborts
+        const existingLab = await tx.lab.findUnique({
           where: { id: targetId },
-          data: {
-            rating: totalReviews > 0 ? averageRating : null,
-            reviewCount: totalReviews,
-          }
-        }).catch(async () => {
+          select: { id: true }
+        });
+        if (existingLab) {
+          await tx.lab.update({
+            where: { id: targetId },
+            data: {
+              rating: totalReviews > 0 ? averageRating : null,
+              reviewCount: totalReviews,
+            }
+          });
+        } else {
           await tx.hospital.update({
             where: { id: targetId },
             data: {
@@ -1981,7 +1987,7 @@ export class ReviewsService {
               reviewCount: totalReviews,
             }
           }).catch(() => null);
-        });
+        }
       }
     });
 

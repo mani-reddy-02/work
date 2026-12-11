@@ -1,6 +1,7 @@
 import { hospitalApi, doctorApi, departmentApi, laboratoryApi } from './hospitalApi';
 
 import { API_BASE_URL } from './apiConfig';
+import { maskPhoneNumber } from './phoneMask';
 
 export interface DiseaseCondition {
   id: string;
@@ -69,6 +70,8 @@ export interface DoctorRecord {
   fees: string;
   rating?: number;
   reviewCount?: number;
+  hospitalRating?: number | null;
+  hospitalReviewCount?: number | null;
   bio?: string;
   licenseNumber?: string;
   consultationFee?: number;
@@ -293,8 +296,9 @@ export const opAppointmentApi = {
       // Format address and contact for consistent display
       const hospitals: HospitalRecord[] = (json.data || []).map((h: any) => ({
         ...h,
+        contactPhone: h.contactPhone ? maskPhoneNumber(h.contactPhone) : undefined,
         address: [h.addressLine1, h.area, h.city].filter(Boolean).join(', ') || h.city || 'India',
-        contact: h.contactPhone || '+91 99999 99999',
+        contact: h.contactPhone ? maskPhoneNumber(h.contactPhone) : 'Masked',
         verified: true,
         description: h.description || `${h.name} is a premier healthcare facility offering advanced clinical care and specialized treatments.`
       }));
@@ -438,7 +442,15 @@ export const opAppointmentApi = {
       if (!res.ok || !json.success) {
         return { success: false, error: json.error?.message || 'Failed to fetch appointment' };
       }
-      return { success: true, data: json.data };
+      const detailData = json.data
+        ? {
+            ...json.data,
+            hospitalPhone: json.data.hospitalPhone
+              ? maskPhoneNumber(json.data.hospitalPhone)
+              : json.data.hospitalPhone,
+          }
+        : json.data;
+      return { success: true, data: detailData };
     } catch (err: any) {
       return { success: false, error: err.message || 'Network error' };
     }
@@ -457,7 +469,13 @@ export const opAppointmentApi = {
       if (!res.ok || !json.success) {
         return { success: false, error: json.error?.message || 'Failed to fetch appointments' };
       }
-      return { success: true, data: json.data };
+      const listData = Array.isArray(json.data)
+        ? json.data.map((b: any) => ({
+            ...b,
+            hospitalPhone: b.hospitalPhone ? maskPhoneNumber(b.hospitalPhone) : b.hospitalPhone,
+          }))
+        : json.data;
+      return { success: true, data: listData };
     } catch (err: any) {
       return { success: false, error: err.message || 'Network error' };
     }

@@ -123,9 +123,12 @@ describe('DepartmentBooking Component', () => {
       expect(screen.getByText('₹500')).toBeInTheDocument();
     });
 
-    // Check Call Clinic link
-    const callBtn = screen.getByText('Call Clinic').closest('a');
-    expect(callBtn).toHaveAttribute('href', 'tel:9876543210');
+    // Check Call Clinic action shows button only without exposing phone number
+    const callBtn = screen.getByText('Call Clinic').closest('button');
+    expect(callBtn).toBeInTheDocument();
+    expect(callBtn?.getAttribute('title')).toBe('Call SM HOSPITAL');
+    expect(screen.queryByText(/9876543210/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/98\*\*\* \*\*\*10/)).not.toBeInTheDocument();
   });
 
   test('completes full booking flow: Doctor -> Slot -> Patient Details -> Review & Pay -> Confirmation', async () => {

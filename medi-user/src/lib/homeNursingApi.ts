@@ -1,11 +1,11 @@
 import { API_BASE_URL } from './apiConfig';
+import { maskPhoneNumber } from './phoneMask';
 
 export interface NurseRecord {
   id: string;
   name: string;
   designation?: string;
   avatar?: string | null;
-  phone?: string;
 }
 
 export interface NursingProviderRecord {
@@ -90,7 +90,6 @@ export interface HomeNursingBookingRecord {
   hospitalPhone?: string;
   nurseName?: string;
   nurseDesignation?: string;
-  nursePhone?: string;
   patientName: string;
   patientPhone: string;
   patientEmail?: string;
@@ -200,7 +199,19 @@ export const homeNursingApi = {
         return { success: false, error: json.error?.message || 'Failed to fetch service details' };
       }
 
-      return { success: true, data: json.data };
+      const serviceData = json.data
+        ? {
+            ...json.data,
+            providers: Array.isArray(json.data.providers)
+              ? json.data.providers.map((p: any) => ({
+                  ...p,
+                  contactPhone: p.contactPhone ? maskPhoneNumber(p.contactPhone) : p.contactPhone,
+                }))
+              : json.data.providers,
+          }
+        : json.data;
+
+      return { success: true, data: serviceData };
     } catch (err: any) {
       return { success: false, error: err.message || 'Network error fetching service details' };
     }
@@ -243,7 +254,14 @@ export const homeNursingApi = {
         return { success: false, error: json.error?.message || 'Failed to fetch service providers' };
       }
 
-      return { success: true, data: json.data };
+      const providers = Array.isArray(json.data)
+        ? json.data.map((p: any) => ({
+            ...p,
+            contactPhone: p.contactPhone ? maskPhoneNumber(p.contactPhone) : p.contactPhone,
+          }))
+        : json.data;
+
+      return { success: true, data: providers };
     } catch (err: any) {
       return { success: false, error: err.message || 'Network error fetching service providers' };
     }
@@ -339,7 +357,14 @@ export const homeNursingApi = {
         return { success: false, error: json.error?.message || 'Failed to fetch nursing bookings' };
       }
 
-      return { success: true, data: json.data };
+      const bookings = Array.isArray(json.data)
+        ? json.data.map((b: any) => ({
+            ...b,
+            hospitalPhone: b.hospitalPhone ? maskPhoneNumber(b.hospitalPhone) : b.hospitalPhone,
+          }))
+        : json.data;
+
+      return { success: true, data: bookings };
     } catch (err: any) {
       return { success: false, error: err.message || 'Network error fetching nursing bookings' };
     }
@@ -359,7 +384,16 @@ export const homeNursingApi = {
         return { success: false, error: json.error?.message || 'Failed to fetch booking details' };
       }
 
-      return { success: true, data: json.data };
+      const bookingData = json.data
+        ? {
+            ...json.data,
+            hospitalPhone: json.data.hospitalPhone
+              ? maskPhoneNumber(json.data.hospitalPhone)
+              : json.data.hospitalPhone,
+          }
+        : json.data;
+
+      return { success: true, data: bookingData };
     } catch (err: any) {
       return { success: false, error: err.message || 'Network error fetching booking details' };
     }

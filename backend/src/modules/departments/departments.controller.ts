@@ -5,6 +5,7 @@ import { calculateHaversineDistanceKm, formatDistanceText, parseGeoParams, getEf
 import { parseConsultationMode, buildConsultationHospitalFilter } from '../../utils/consultationFilter';
 import { enforceHospitalAccess } from '../../utils/tenantAuth';
 import { processIconUpload } from '../../utils/iconUpload';
+import { maskPhoneNumber } from '../../utils/phoneCrypto';
 
 function processIcon(iconData: string | undefined): string | undefined {
   return processIconUpload(iconData, { prefix: 'dept' });
@@ -18,7 +19,7 @@ export const getDepartments = async (req: Request, res: Response, next: NextFunc
     const { isVideo, isOp } = parseConsultationMode(req.query.consultationType ?? req.query.type);
 
     const hospitalId = hospitalIdQuery || req.user?.hospitalId;
-    const isPublicDiscovery = !req.user?.hospitalId;
+    const isPublicDiscovery = !req.user?.hospitalId || req.user?.role === Role.PATIENT;
 
     const now = new Date();
     const doctorCondition: any = {
@@ -120,7 +121,9 @@ export const getDepartments = async (req: Request, res: Response, next: NextFunc
         hospitalId: d.hospitalId,
         hospitalName: d.hospital?.name,
         hospitalCity: d.hospital?.city,
-        hospitalPhone: d.hospital?.contactPhone,
+        hospitalPhone: d.hospital?.contactPhone
+          ? (isPublicDiscovery ? maskPhoneNumber(d.hospital.contactPhone) : d.hospital.contactPhone)
+          : undefined,
         latitude: coords?.latitude ?? d.hospital?.latitude ?? null,
         longitude: coords?.longitude ?? d.hospital?.longitude ?? null,
         distance,
@@ -129,6 +132,9 @@ export const getDepartments = async (req: Request, res: Response, next: NextFunc
         diseaseCount: d._count.diseases,
         hospital: d.hospital ? {
           ...d.hospital,
+          contactPhone: d.hospital.contactPhone
+            ? (isPublicDiscovery ? maskPhoneNumber(d.hospital.contactPhone) : d.hospital.contactPhone)
+            : d.hospital.contactPhone,
           latitude: coords?.latitude ?? d.hospital?.latitude ?? null,
           longitude: coords?.longitude ?? d.hospital?.longitude ?? null,
           distance,
@@ -427,7 +433,7 @@ export const getDepartmentDoctors = async (req: Request, res: Response, next: Ne
         hospitalId: doc.hospitalId,
         hospitalName: doc.hospital?.name || 'Not assigned',
         hospitalAddress: doc.hospital?.addressLine1 || doc.hospital?.city || 'Not specified',
-        hospitalPhone: doc.hospital?.contactPhone || undefined,
+        hospitalPhone: doc.hospital?.contactPhone ? maskPhoneNumber(doc.hospital.contactPhone) : undefined,
         hospitalCity: doc.hospital?.city || undefined,
         departmentId: doc.departmentId,
         department: doc.department?.name || 'Not assigned',
@@ -443,6 +449,7 @@ export const getDepartmentDoctors = async (req: Request, res: Response, next: Ne
         distanceText,
         hospital: doc.hospital ? {
           ...doc.hospital,
+          contactPhone: doc.hospital.contactPhone ? maskPhoneNumber(doc.hospital.contactPhone) : doc.hospital.contactPhone,
           latitude: effectiveCoords?.latitude ?? doc.hospital?.latitude ?? null,
           longitude: effectiveCoords?.longitude ?? doc.hospital?.longitude ?? null,
           distance,

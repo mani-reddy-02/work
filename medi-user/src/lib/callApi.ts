@@ -93,3 +93,56 @@ export async function registerCallIntent(
     return { success: false, virtualNumber: '080-472-90980', dialNumber: '08047290980' };
   }
 }
+
+/**
+ * Pre-registers a call intent for a hospital inquiry before booking, then dials
+ * MediQuee's Exotel virtual number (08047290980) so hospital numbers remain masked.
+ */
+export async function registerHospitalCallIntent(
+  hospitalId: string
+): Promise<{ success: boolean; virtualNumber: string; dialNumber?: string }> {
+  const token = localStorage.getItem('mediquee_token');
+  if (!token) return { success: false, virtualNumber: '080-472-90980', dialNumber: '08047290980' };
+
+  try {
+    const response = await fetch(`${API_BASE_URL}/exotel/calls/intent`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        hospitalId,
+        bookingType: 'HOSPITAL_INQUIRY',
+      }),
+    });
+    const data = await response.json();
+    return data?.data || { success: false, virtualNumber: '080-472-90980', dialNumber: '08047290980' };
+  } catch {
+    return { success: false, virtualNumber: '080-472-90980', dialNumber: '08047290980' };
+  }
+}
+
+export async function startMaskedHospitalCall(
+  hospitalId?: string,
+  onUnauthenticated?: () => void
+): Promise<void> {
+  const token = localStorage.getItem('mediquee_token');
+  if (!token) {
+    onUnauthenticated?.();
+    return;
+  }
+
+  let dialNumber = '08047290980';
+  if (hospitalId) {
+    const res = await Promise.race([
+      registerHospitalCallIntent(hospitalId),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+    ]).catch(() => null);
+    if (res?.dialNumber) {
+      dialNumber = res.dialNumber;
+    }
+  }
+
+  window.location.href = `tel:${dialNumber}`;
+}

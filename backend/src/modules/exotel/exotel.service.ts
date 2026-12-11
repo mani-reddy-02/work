@@ -12,7 +12,7 @@ import { getExotelAppletUrl, getExotelConfig } from './exotel.config';
 import { decryptPhoneNumber, encryptPhoneNumber, maskPhoneNumber } from '../../utils/phoneCrypto';
 import { Role } from '@prisma/client';
 
-export type ServiceBookingType = 'OP' | 'VIDEO' | 'NURSING' | 'LAB_WALK_IN' | 'HOME_SAMPLE' | 'LAB';
+export type ServiceBookingType = 'OP' | 'VIDEO' | 'NURSING' | 'LAB_WALK_IN' | 'HOME_SAMPLE' | 'LAB' | 'HOSPITAL_INQUIRY';
 
 
 export class ExotelCallService {
@@ -375,40 +375,76 @@ export class ExotelCallService {
    * virtual number 08047290980, Exotel seamlessly routes to the target party.
    */
   public async registerCallIntent(params: {
-    bookingId: string;
+    bookingId?: string;
+    hospitalId?: string;
     bookingType?: ServiceBookingType;
     direction?: 'PATIENT_TO_HOSPITAL' | 'HOSPITAL_TO_PATIENT';
     userId: string;
     userRole: string;
     userHospitalId?: string | null;
   }) {
-    const bookingType = params.bookingType || 'OP';
+    const bookingType: ServiceBookingType = params.bookingId
+      ? (params.bookingType || 'OP')
+      : 'HOSPITAL_INQUIRY';
     const direction: 'PATIENT_TO_HOSPITAL' | 'HOSPITAL_TO_PATIENT' =
-      params.userRole === 'PATIENT' ? 'PATIENT_TO_HOSPITAL' : 'HOSPITAL_TO_PATIENT';
-
-    const parties = await this.resolveBookingParties(
-      params.bookingId,
-      bookingType,
-      params.userId,
-      params.userRole,
-      params.userHospitalId
-    );
+      params.userRole === 'PATIENT' || !params.bookingId ? 'PATIENT_TO_HOSPITAL' : 'HOSPITAL_TO_PATIENT';
 
     let fromNumber = '';
     let toNumber = '';
+    let resolvedHospitalId = params.hospitalId || '';
+    let resolvedPatientId = params.userId;
 
-    if (direction === 'PATIENT_TO_HOSPITAL') {
-      fromNumber = parties.patientPhone;
-      toNumber = parties.hospitalPhone;
+    if (params.bookingId) {
+      const parties = await this.resolveBookingParties(
+        params.bookingId,
+        bookingType,
+        params.userId,
+        params.userRole,
+        params.userHospitalId
+      );
+      resolvedHospitalId = parties.hospitalId;
+      resolvedPatientId = parties.patientId || params.userId;
+
+      if (direction === 'PATIENT_TO_HOSPITAL') {
+        fromNumber = parties.patientPhone;
+        toNumber = parties.hospitalPhone;
+      } else {
+        const staffUser = await prisma.user.findUnique({
+          where: { id: params.userId },
+          select: { phone: true },
+        });
+        fromNumber = this.isDialablePhone(staffUser?.phone)
+          ? (staffUser!.phone as string)
+          : parties.hospitalPhone;
+        toNumber = parties.patientPhone;
+      }
+    } else if (params.hospitalId) {
+      const [patient, hospital] = await Promise.all([
+        prisma.user.findUnique({
+          where: { id: params.userId },
+          select: { id: true, phone: true },
+        }),
+        prisma.hospital.findFirst({
+          where: { id: params.hospitalId, verificationStatus: 'APPROVED', cancelledAt: null },
+          select: { id: true, contactPhone: true, emergencyContact: true },
+        }),
+      ]);
+
+      if (!hospital) {
+        throw new Error('Hospital not found or unavailable');
+      }
+
+      fromNumber = patient?.phone || '';
+      toNumber = hospital.contactPhone || hospital.emergencyContact || '';
+
+      if (!fromNumber.trim()) {
+        throw new Error('Patient phone number is not available on your account');
+      }
+      if (!toNumber.trim()) {
+        throw new Error('Hospital contact number is not available');
+      }
     } else {
-      const staffUser = await prisma.user.findUnique({
-        where: { id: params.userId },
-        select: { phone: true },
-      });
-      fromNumber = this.isDialablePhone(staffUser?.phone)
-        ? (staffUser!.phone as string)
-        : parties.hospitalPhone;
-      toNumber = parties.patientPhone;
+      throw new Error('Booking ID or Hospital ID is required');
     }
 
     const callerDigits = fromNumber.replace(/\D/g, '').slice(-10);
@@ -419,7 +455,7 @@ export class ExotelCallService {
     if (ExotelCallService.callLogModel) {
       intentRecord = await ExotelCallService.callLogModel.create({
         data: {
-          bookingId: params.bookingId,
+          bookingId: params.bookingId || null,
           bookingType,
           initiatedById: params.userId,
           callerRole: params.userRole as Role,
@@ -432,8 +468,8 @@ export class ExotelCallService {
             mode: 'INBOUND_INTENT',
             callerDigits,
             expiresAt,
-            patientId: parties.patientId,
-            hospitalId: parties.hospitalId,
+            patientId: resolvedPatientId,
+            hospitalId: resolvedHospitalId,
           },
         },
       });
@@ -476,6 +512,14 @@ export class ExotelCallService {
     }
 
     if (!callLog?.bookingId) {
+      const metaHospitalId = (callLog?.metadata as any)?.hospitalId;
+      if (callLog?.direction === 'PATIENT_TO_HOSPITAL' && metaHospitalId) {
+        const hospital = await prisma.hospital.findUnique({
+          where: { id: String(metaHospitalId) },
+          select: { contactPhone: true, emergencyContact: true },
+        });
+        return hospital?.contactPhone || hospital?.emergencyContact || '';
+      }
       return '';
     }
 

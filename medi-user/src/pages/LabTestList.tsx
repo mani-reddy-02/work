@@ -22,7 +22,6 @@ import {
   Building2,
   AlertCircle,
   RefreshCw,
-  CreditCard,
   ShieldCheck,
   Check,
   Plus,
@@ -44,6 +43,7 @@ import { getTestIcon, getHealthConcernIcon, parseDatePill } from '../lib/optimiz
 import { useUIStore } from '../lib/uiStore';
 import PrePaymentReviewsSummary from '../components/PrePaymentReviewsSummary';
 import ProviderReviewsModal from '../components/ProviderReviewsModal';
+import { scrollToTop } from '../utils/scroll';
 
 const labBookingStepsData = [
   { id: '01', title: 'Select Test', desc: 'Browse or search diagnostic tests and health packages.', icon: TestTube },
@@ -114,6 +114,7 @@ const LabTestList = () => {
   }, [profile.address]);
 
   const [viewState, setViewState] = useState<ViewState>('LIST');
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [showAllPackages, setShowAllPackages] = useState(false);
   const [tests, setTests] = useState<any[]>(initialTests);
@@ -126,6 +127,19 @@ const LabTestList = () => {
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [selectedTab, setSelectedTab] = useState('All Tests');
   const [selectedConcern, setSelectedConcern] = useState<string | null>(null);
+
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (container) {
+      if (typeof container.scrollTo === 'function') {
+        container.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      } else {
+        container.scrollTop = 0;
+      }
+      container.scrollTop = 0;
+    }
+    scrollToTop();
+  }, [viewState, selectedConcern]);
   const [categoryTabs, setCategoryTabs] = useState<string[]>([
     'All Tests',
     'Blood Tests',
@@ -333,6 +347,28 @@ const LabTestList = () => {
     }
   };
 
+  // Release any abandoned PayU checkout draft when returning via browser Back / bfcache
+  useEffect(() => {
+    let active = true;
+    const handleReturnFromPayment = (event?: PageTransitionEvent) => {
+      if (event?.persisted) {
+        setIsSubmittingBooking(false);
+      }
+      paymentApi.cleanupAbandonedPayuCheckout().then((released) => {
+        if (active && released && viewState === 'DATE_TIME' && selectedLab?.id) {
+          loadSlots(selectedLab.id, selectedDate);
+        }
+      });
+    };
+
+    handleReturnFromPayment();
+    window.addEventListener('pageshow', handleReturnFromPayment);
+    return () => {
+      active = false;
+      window.removeEventListener('pageshow', handleReturnFromPayment);
+    };
+  }, [viewState, selectedLab?.id, selectedDate]);
+
   // Reload laboratories if user updates location while viewing lab list
   useEffect(() => {
     if ((viewState === 'HOME_COLLECTION' || viewState === 'LAB_SELECT') && selectedItem?.id) {
@@ -346,6 +382,7 @@ const LabTestList = () => {
     setIsLoadingSlots(true);
     setSlotError(null);
     try {
+      await paymentApi.cleanupAbandonedPayuCheckout().catch(() => false);
       const res = await labTestApi.getLaboratoryAvailability(labId, dateStr);
       if (reqSeq !== slotRequestSeqRef.current) {
         return; // Discard stale response
@@ -481,6 +518,7 @@ const LabTestList = () => {
     }
 
     try {
+      await paymentApi.cleanupAbandonedPayuCheckout().catch(() => false);
       const res = await labBookingApi.createLabBooking({
         testId: selectedItem.id,
         laboratoryId: selectedLab.id,
@@ -731,7 +769,7 @@ const LabTestList = () => {
       {/* 5-Step Progress Stepper (Visible across booking steps) */}
       {viewState !== 'STATUS' && renderStepper()}
 
-      <div className="flex-1 overflow-y-auto pb-24">
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto pb-24">
         {/* VIEW: LIST */}
         {viewState === 'LIST' && (
           <div>
@@ -1654,20 +1692,6 @@ const LabTestList = () => {
                     </div>
                     <span className="text-blue-600 font-black text-[20px] tracking-tight">₹{effectiveTotal}</span>
                   </div>
-                </div>
-              </div>
-
-              {/* Payment Mode Selection — Online Payment Only */}
-              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2 mb-6">
-                <h3 className="font-bold text-slate-800 text-xs mb-2">Payment Mode</h3>
-                <div className="p-3.5 rounded-xl border border-blue-600 bg-blue-50 text-blue-800 flex items-center justify-between text-xs font-bold shadow-sm">
-                  <div className="flex items-center gap-2.5">
-                    <CreditCard className="w-4 h-4 text-blue-600 shrink-0" />
-                    <span>Pay Online (UPI / Credit & Debit Card / NetBanking)</span>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[10px] font-extrabold uppercase tracking-wider">
-                    Secured
-                  </span>
                 </div>
               </div>
 

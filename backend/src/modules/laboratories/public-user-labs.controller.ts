@@ -1,6 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../config/prisma';
 import { calculateHaversineDistanceKm, formatDistanceText, parseGeoParams, getEffectiveCoordinates } from '../../utils/geo';
+import { extractOptionalUserId } from '../../middleware/auth';
+import { maskPhoneNumber } from '../../utils/phoneCrypto';
 
 export const getPublicLabTests = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -247,13 +249,23 @@ export const getEligibleLaboratories = async (req: Request, res: Response, next:
         }
       }
 
+      const pkgReviewAgg = await prisma.reviewAggregate.findUnique({
+        where: {
+          targetType_targetId: {
+            targetType: 'LABORATORY',
+            targetId: pkg.hospital.id
+          }
+        },
+        select: { averageRating: true, totalReviews: true }
+      });
+
       const lab = {
         id: pkg.hospital.id,
         name: pkg.hospital.name,
         businessType: pkg.hospital.businessType,
         facilityType: pkg.hospital.facilityType,
         logoUrl: pkg.hospital.logoUrl,
-        contactPhone: pkg.hospital.contactPhone,
+        contactPhone: pkg.hospital.contactPhone ? maskPhoneNumber(pkg.hospital.contactPhone) : null,
         contactEmail: pkg.hospital.contactEmail,
         location: pkg.hospital.city || 'Unknown',
         address: pkg.hospital.addressLine1 || 'Unknown',
@@ -261,8 +273,8 @@ export const getEligibleLaboratories = async (req: Request, res: Response, next:
         longitude: pkgCoords?.longitude ?? pkg.hospital.longitude,
         distance,
         distanceText,
-        rating: pkg.hospital.rating ?? null,
-        reviewCount: pkg.hospital.reviewCount ?? 0,
+        rating: (pkgReviewAgg?.totalReviews ? pkgReviewAgg.averageRating : null) ?? pkg.hospital.rating ?? null,
+        reviewCount: pkgReviewAgg?.totalReviews ?? pkg.hospital.reviewCount ?? 0,
         time: 'Open 24/7',
         price: pkg.packagePrice.toString(),
         numericPrice: pkg.packagePrice,
@@ -286,6 +298,18 @@ export const getEligibleLaboratories = async (req: Request, res: Response, next:
       }
     });
 
+    const hospitalIds = Array.from(new Set<string>(offerings.map((o: any) => o.hospital?.id).filter(Boolean)));
+    const reviewAggregates = hospitalIds.length > 0
+      ? await prisma.reviewAggregate.findMany({
+          where: {
+            targetType: 'LABORATORY',
+            targetId: { in: hospitalIds }
+          },
+          select: { targetId: true, averageRating: true, totalReviews: true }
+        })
+      : [];
+    const reviewAggMap = new Map(reviewAggregates.map((agg) => [agg.targetId, agg]));
+
     let labs = offerings.map((o: any) => {
       let distance: number | null = null;
       let distanceText: string | null = null;
@@ -295,13 +319,17 @@ export const getEligibleLaboratories = async (req: Request, res: Response, next:
         distanceText = formatDistanceText(distance);
       }
 
+      const labAgg = reviewAggMap.get(o.hospital.id);
+      const effectiveRating = (labAgg?.totalReviews ? labAgg.averageRating : null) ?? o.hospital.rating ?? null;
+      const effectiveReviewCount = labAgg?.totalReviews ?? o.hospital.reviewCount ?? 0;
+
       return {
         id: o.hospital.id,
         name: o.hospital.name,
         businessType: o.hospital.businessType,
         facilityType: o.hospital.facilityType,
         logoUrl: o.hospital.logoUrl,
-        contactPhone: o.hospital.contactPhone,
+        contactPhone: o.hospital.contactPhone ? maskPhoneNumber(o.hospital.contactPhone) : null,
         contactEmail: o.hospital.contactEmail,
         location: [o.hospital.area, o.hospital.city].filter(Boolean).join(', ') || o.hospital.city || 'Unknown',
         address: [o.hospital.addressLine1, o.hospital.area, o.hospital.city].filter(Boolean).join(', ') || 'Unknown',
@@ -309,8 +337,8 @@ export const getEligibleLaboratories = async (req: Request, res: Response, next:
         longitude: coords?.longitude ?? o.hospital.longitude,
         distance,
         distanceText,
-        rating: o.hospital.rating ?? null,
-        reviewCount: o.hospital.reviewCount ?? 0,
+        rating: effectiveRating,
+        reviewCount: effectiveReviewCount,
         time: 'Open 24/7',
         price: o.price.toString(),
         numericPrice: o.price,
@@ -443,7 +471,8 @@ export const getLaboratoryAvailability = async (req: Request, res: Response, nex
     const startOfTargetDate = new Date(`${targetDateStr}T00:00:00.000Z`);
     const endOfTargetDate = new Date(`${targetDateStr}T23:59:59.999Z`);
 
-    const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
+    const requesterUserId = extractOptionalUserId(req);
+    const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
 
     const existingBookings = await prisma.labBooking.findMany({
       where: {
@@ -454,7 +483,11 @@ export const getLaboratoryAvailability = async (req: Request, res: Response, nex
         },
         OR: [
           { status: { notIn: ['CANCELLED', 'PAYMENT_PENDING'] } },
-          { status: 'PAYMENT_PENDING', createdAt: { gte: tenMinutesAgo } }
+          {
+            status: 'PAYMENT_PENDING',
+            createdAt: { gte: twoMinutesAgo },
+            ...(requesterUserId ? { patientId: { not: requesterUserId } } : {})
+          }
         ]
       },
       select: {

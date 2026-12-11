@@ -3,6 +3,7 @@ import { prisma } from '../../config/prisma';
 import { Role, BusinessType } from '@prisma/client';
 import { checkAndExpireDoctorOverrides } from '../doctors/doctor-override.service';
 import { calculateHaversineDistanceKm, formatDistanceText, parseGeoParams, getEffectiveCoordinates } from '../../utils/geo';
+import { maskPhoneNumber } from '../../utils/phoneCrypto';
 
 export const getHospitals = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -156,7 +157,7 @@ export const getHospitals = async (req: Request, res: Response, next: NextFuncti
         facilityType: h.facilityType,
         registrationNumber: h.registrationNumber,
         logoUrl: h.logoUrl,
-        contactPhone: h.contactPhone,
+        contactPhone: h.contactPhone ? maskPhoneNumber(h.contactPhone) : null,
         contactEmail: h.contactEmail,
         addressLine1: h.addressLine1,
         area: h.area,
@@ -243,7 +244,7 @@ export const getHospitalById = async (req: Request, res: Response, next: NextFun
         facilityType: hospital.facilityType,
         registrationNumber: hospital.registrationNumber,
         logoUrl: hospital.logoUrl,
-        contactPhone: hospital.contactPhone,
+        contactPhone: hospital.contactPhone ? maskPhoneNumber(hospital.contactPhone) : null,
         contactEmail: hospital.contactEmail,
         website: hospital.website,
         addressLine1: hospital.addressLine1,
@@ -518,7 +519,9 @@ export const getHospitalLaboratories = async (req: Request, res: Response, next:
         city: true,
         state: true,
         pincode: true,
-        services: true
+        services: true,
+        rating: true,
+        reviewCount: true
       }
     });
 
@@ -531,9 +534,10 @@ export const getHospitalLaboratories = async (req: Request, res: Response, next:
         facilityType: lab.facilityType,
         address: [lab.addressLine1, lab.area, lab.city].filter(Boolean).join(', ') || lab.city || 'India',
         location: [lab.area, lab.city, lab.state].filter(Boolean).join(', ') || lab.city || 'India',
-        contactPhone: lab.contactPhone,
+        contactPhone: lab.contactPhone ? maskPhoneNumber(lab.contactPhone) : null,
         services: lab.services,
-        rating: 4.8,
+        rating: lab.rating ?? null,
+        reviewCount: lab.reviewCount ?? 0,
         price: '₹399'
       }))
     });

@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { HealthEducationService } from './health-ai.service';
 import { ClinicianTriageEngine } from './triage-matrix';
 import { prisma } from '../../config/prisma';
+import { maskPhoneNumber } from '../../utils/phoneCrypto';
 
 /**
  * POST /api/v1/health-ai/chat
@@ -135,7 +136,7 @@ export const symptomTriage = async (req: Request, res: Response, next: NextFunct
           hospitalId: d.hospitalId,
           hospitalName: d.hospital?.name || 'MediQuee Partner Hospital',
           city: d.hospital?.city || 'Main Branch',
-          phone: d.hospital?.contactPhone
+          phone: d.hospital?.contactPhone ? maskPhoneNumber(d.hospital.contactPhone) : undefined
         })),
         disclaimer: 'This department guidance is based on clinician-approved triage rules for outpatient scheduling. It is not an automated medical diagnosis.'
       }

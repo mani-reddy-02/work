@@ -12,8 +12,6 @@ import {
 
 } from 'lucide-react';
 
-import { ProviderReviewsSection } from '../components/ProviderReviewsSection';
-
 import PrePaymentReviewsSummary from '../components/PrePaymentReviewsSummary';
 
 import { departmentApi, type DepartmentRecord } from '../lib/hospitalApi';
@@ -31,6 +29,8 @@ import { useUIStore } from '../lib/uiStore';
 import { useFamilyMembers } from '../lib/familyMembers';
 import { scrollToTop } from '../utils/scroll';
 import { paymentApi } from '../services/paymentService';
+import { maskPhoneNumber } from '../lib/phoneMask';
+import { startMaskedHospitalCall } from '../lib/callApi';
 
 
 
@@ -1630,25 +1630,51 @@ const DepartmentBooking: React.FC = () => {
 
                       <div className="flex items-center gap-2 w-full sm:w-auto">
 
-                        {/* Call Clinic Action */}
+                        {/* Call Clinic Action (Masked) */}
 
                         {hasPhone ? (
 
-                          <a
+                          <div className="relative flex-1 sm:flex-initial">
 
-                            href={`tel:${doctor.hospitalPhone}`}
+                            <button
 
-                            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+                              type="button"
 
-                            title={`Call clinic at ${doctor.hospitalPhone}`}
+                              onClick={() => {
 
-                          >
+                                void startMaskedHospitalCall(doctor.hospitalId, () => {
 
-                            <Phone className="w-3.5 h-3.5 text-slate-600" />
+                                  setPhoneAlertDoctorId(doctor.id);
 
-                            <span>Call Clinic</span>
+                                  setTimeout(() => setPhoneAlertDoctorId(null), 3500);
 
-                          </a>
+                                });
+
+                              }}
+
+                              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
+
+                              title={`Call ${doctor.hospitalName || 'clinic'}`}
+
+                            >
+
+                              <Phone className="w-3.5 h-3.5 text-slate-600" />
+
+                              <span>Call Clinic</span>
+
+                            </button>
+
+                            {phoneAlertDoctorId === doctor.id && (
+
+                              <div className="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] py-1 px-2.5 rounded shadow-lg whitespace-nowrap z-20">
+
+                                Please sign in to call securely
+
+                              </div>
+
+                            )}
+
+                          </div>
 
                         ) : (
 
@@ -2594,11 +2620,33 @@ const DepartmentBooking: React.FC = () => {
 
                 {selectedDoctor.hospitalPhone && (
 
-                  <div className="flex items-center gap-2 text-slate-500 text-[11px] pl-5">
+                  <div className="pt-1 pl-5">
 
-                    <Phone className="w-3 h-3 text-slate-400" />
+                    <button
 
-                    <span>{selectedDoctor.hospitalPhone}</span>
+                      type="button"
+
+                      onClick={() => {
+
+                        void startMaskedHospitalCall(selectedDoctor.hospitalId, () => {
+
+                          setPhoneAlertDoctorId(selectedDoctor.id);
+
+                          setTimeout(() => setPhoneAlertDoctorId(null), 3500);
+
+                        });
+
+                      }}
+
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition-colors cursor-pointer"
+
+                    >
+
+                      <Phone className="w-3 h-3 text-slate-600" />
+
+                      <span>Call Clinic</span>
+
+                    </button>
 
                   </div>
 
@@ -2678,7 +2726,7 @@ const DepartmentBooking: React.FC = () => {
 
 
 
-          {/* Doctor Reviews & Ratings Section (Pre-Payment Review Stage) */}
+          {/* Doctor & Hospital Reviews & Ratings Section (Pre-Payment Review Stage) */}
 
           <PrePaymentReviewsSummary
 
@@ -2695,6 +2743,26 @@ const DepartmentBooking: React.FC = () => {
             defaultVisibleCount={2}
 
           />
+
+          {selectedDoctor.hospitalId && (
+
+            <PrePaymentReviewsSummary
+
+              targetType="HOSPITAL"
+
+              targetId={selectedDoctor.hospitalId}
+
+              providerName={selectedDoctor.hospitalName || 'Partner Hospital'}
+
+              rating={selectedDoctor.hospitalRating}
+
+              reviewCount={selectedDoctor.hospitalReviewCount}
+
+              defaultVisibleCount={2}
+
+            />
+
+          )}
 
 
 
@@ -3034,17 +3102,35 @@ const DepartmentBooking: React.FC = () => {
 
                 {previewDoctor.hospitalPhone && (
 
-                  <p className="text-slate-600 flex items-center gap-1.5">
+                  <div className="pt-1">
 
-                    <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <button
 
-                    <a href={`tel:${previewDoctor.hospitalPhone}`} className="text-blue-600 font-semibold hover:underline">
+                      type="button"
 
-                      {previewDoctor.hospitalPhone}
+                      onClick={() => {
 
-                    </a>
+                        void startMaskedHospitalCall(previewDoctor.hospitalId, () => {
 
-                  </p>
+                          setPhoneAlertDoctorId(previewDoctor.id);
+
+                          setTimeout(() => setPhoneAlertDoctorId(null), 3500);
+
+                        });
+
+                      }}
+
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold transition-colors cursor-pointer"
+
+                    >
+
+                      <Phone className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+
+                      <span>Call Clinic</span>
+
+                    </button>
+
+                  </div>
 
                 )}
 
@@ -3108,19 +3194,45 @@ const DepartmentBooking: React.FC = () => {
 
 
 
-              {/* Patient Reviews Section */}
+              {/* Doctor & Hospital Reviews & Ratings */}
 
-              <div className="pt-2">
+              <div className="pt-2 space-y-3">
 
-                <ProviderReviewsSection 
+                <PrePaymentReviewsSummary
 
-                  targetType="DOCTOR" 
+                  targetType="DOCTOR"
 
-                  targetId={previewDoctor.id} 
+                  targetId={previewDoctor.id}
 
-                  providerName={`Dr. ${previewDoctor.name}`} 
+                  providerName={`Dr. ${previewDoctor.name}`}
+
+                  rating={previewDoctor.rating}
+
+                  reviewCount={previewDoctor.reviewCount}
+
+                  defaultVisibleCount={2}
 
                 />
+
+                {previewDoctor.hospitalId && (
+
+                  <PrePaymentReviewsSummary
+
+                    targetType="HOSPITAL"
+
+                    targetId={previewDoctor.hospitalId}
+
+                    providerName={previewDoctor.hospitalName || 'Partner Hospital'}
+
+                    rating={previewDoctor.hospitalRating}
+
+                    reviewCount={previewDoctor.hospitalReviewCount}
+
+                    defaultVisibleCount={2}
+
+                  />
+
+                )}
 
               </div>
 

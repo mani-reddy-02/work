@@ -4,6 +4,7 @@ import { authenticate, requireRole } from '../../middleware/auth';
 import { validateRequest } from '../../middleware/validate';
 import {
   initiateCallSchema,
+  registerIntentSchema,
   callStatusParamSchema,
   bookingCallHistoryParamSchema,
   verifyHostQuerySchema,
@@ -50,8 +51,8 @@ router.post('/calls/initiate', authenticate, callRateLimiter, validateRequest(in
 /**
  * Pre-register Call Intent for Direct Inbound Masked Dialing (e.g. tel:08047290980)
  */
-router.post('/intent', authenticate, callRateLimiter, validateRequest(initiateCallSchema), registerIntentHandler);
-router.post('/calls/intent', authenticate, callRateLimiter, validateRequest(initiateCallSchema), registerIntentHandler);
+router.post('/intent', authenticate, callRateLimiter, validateRequest(registerIntentSchema), registerIntentHandler);
+router.post('/calls/intent', authenticate, callRateLimiter, validateRequest(registerIntentSchema), registerIntentHandler);
 
 /**
  * 2. CCM Primary URL: Dynamic routing callback from Exotel Connect Applet

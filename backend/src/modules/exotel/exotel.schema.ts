@@ -8,6 +8,17 @@ export const initiateCallSchema = z.object({
   }),
 });
 
+export const registerIntentSchema = z.object({
+  body: z.object({
+    bookingId: z.string().uuid({ message: 'Valid booking UUID is required' }).optional(),
+    hospitalId: z.string().uuid({ message: 'Valid hospital UUID is required' }).optional(),
+    bookingType: z.enum(['OP', 'VIDEO', 'NURSING', 'LAB_WALK_IN', 'HOME_SAMPLE', 'HOSPITAL_INQUIRY']).default('OP'),
+    direction: z.enum(['PATIENT_TO_HOSPITAL', 'HOSPITAL_TO_PATIENT']).optional(),
+  }).refine((data) => Boolean(data.bookingId || data.hospitalId), {
+    message: 'Either bookingId or hospitalId is required',
+  }),
+});
+
 export const callStatusParamSchema = z.object({
   params: z.object({
     callSid: z.string().min(5, { message: 'Valid Call SID is required' }),
