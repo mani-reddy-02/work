@@ -48,6 +48,24 @@ export const updateGlobalProfile = (newProfile: Partial<UserProfile>) => {
   notifyListeners();
 };
 
+export const clearGlobalProfile = () => {
+  currentProfile = { ...emptyProfile };
+  isProfileLoading = false;
+  try {
+    localStorage.removeItem('mediquee_profile');
+    localStorage.removeItem('mediquee_user');
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith('mediquee_family_members_') || k.startsWith('mediquee_notifications'))) {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  notifyListeners();
+};
+
 export const useProfile = () => {
   const [profile, setProfileState] = useState<UserProfile>(currentProfile);
   const [isLoading, setIsLoading] = useState<boolean>(isProfileLoading);

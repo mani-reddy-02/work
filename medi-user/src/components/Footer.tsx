@@ -11,7 +11,7 @@ const complianceLinks = [
 
 export default function Footer() {
   return (
-    <footer className="bg-white border-t border-slate-200/80 text-slate-600 mt-10">
+    <footer className="hidden md:block bg-white border-t border-slate-200/80 text-slate-600 mt-10">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 pb-6 border-b border-slate-100">
           {/* Brand & Trust */}
@@ -60,11 +60,11 @@ export default function Footer() {
                 <span>mediqueetech@gmail.com</span>
               </a>
               <a
-                href="tel:+919014535199"
+                href="tel:+918331045500"
                 className="flex items-center gap-2 text-slate-600 hover:text-blue-600 font-medium transition-colors w-fit"
               >
                 <Phone className="w-4 h-4 text-blue-600 shrink-0" />
-                <span>+91-9014535199</span>
+                <span>+91-8331045500</span>
               </a>
               <div className="flex items-start gap-2 text-slate-500">
                 <MapPin className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />

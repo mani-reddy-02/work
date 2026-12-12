@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { updateGlobalProfile } from './profile';
+import { updateGlobalProfile, clearGlobalProfile } from './profile';
 import { clearNotifications, initializeNotifications } from './notifications';
 import { syncPreferredLanguageFromUser } from './PreferencesContext';
 import { clearSessionTranslationCache } from './translationService';
@@ -400,7 +400,7 @@ export const useAuth = () => {
     }
   };
 
-  const logout = () => {
+  const logout = (clearAllUserData = false) => {
     currentToken = null;
     currentUser = null;
     isGlobalLoggedIn = false;
@@ -408,6 +408,9 @@ export const useAuth = () => {
 
     localStorage.removeItem('mediquee_token');
     localStorage.setItem('mediquee_is_logged_in', 'false');
+    if (clearAllUserData) {
+      clearGlobalProfile();
+    }
     clearSessionTranslationCache();
     clearNotifications();
     notifyListeners();

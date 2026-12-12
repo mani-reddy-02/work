@@ -171,60 +171,60 @@ export const getStatusConfig = (status: string, rawDate?: string | null) => {
   switch (s) {
     case 'IN_CONSULTATION':
     case 'IN_PROGRESS':
-      return { 
-        label: 'In Consultation', 
-        classes: 'bg-indigo-50 text-indigo-700 border-indigo-200 font-extrabold' 
+      return {
+        label: 'In Consultation',
+        classes: 'bg-indigo-50 text-indigo-700 border-indigo-200 font-extrabold'
       };
     case 'WAITING':
-      return { 
-        label: 'Waiting in Queue', 
-        classes: 'bg-amber-50 text-amber-700 border-amber-200 font-extrabold' 
+      return {
+        label: 'Waiting in Queue',
+        classes: 'bg-amber-50 text-amber-700 border-amber-200 font-extrabold'
       };
     case 'CONFIRMED':
-      return { 
-        label: 'Confirmed', 
-        classes: 'bg-emerald-50 text-emerald-700 border-emerald-200' 
+      return {
+        label: 'Confirmed',
+        classes: 'bg-emerald-50 text-emerald-700 border-emerald-200'
       };
     case 'CALLED':
-      return { 
-        label: 'Called (Proceed In)', 
-        classes: 'bg-orange-50 text-orange-700 border-orange-200 font-extrabold' 
+      return {
+        label: 'Called (Proceed In)',
+        classes: 'bg-orange-50 text-orange-700 border-orange-200 font-extrabold'
       };
     case 'PENDING':
     case 'REQUESTED':
-      return { 
-        label: 'Requested', 
-        classes: 'bg-amber-50 text-amber-700 border-amber-200' 
+      return {
+        label: 'Requested',
+        classes: 'bg-amber-50 text-amber-700 border-amber-200'
       };
     case 'SAMPLE_COLLECTED':
-      return { 
-        label: 'Sample Collected', 
-        classes: 'bg-cyan-50 text-cyan-700 border-cyan-200 font-bold' 
+      return {
+        label: 'Sample Collected',
+        classes: 'bg-cyan-50 text-cyan-700 border-cyan-200 font-bold'
       };
     case 'IN_LAB_PROCESSING':
-      return { 
-        label: 'In Lab Processing', 
-        classes: 'bg-blue-50 text-blue-700 border-blue-200 font-bold' 
+      return {
+        label: 'In Lab Processing',
+        classes: 'bg-blue-50 text-blue-700 border-blue-200 font-bold'
       };
     case 'REPORT_READY':
-      return { 
-        label: 'Report Ready', 
-        classes: 'bg-purple-50 text-purple-700 border-purple-200 font-extrabold' 
+      return {
+        label: 'Report Ready',
+        classes: 'bg-purple-50 text-purple-700 border-purple-200 font-extrabold'
       };
     case 'COMPLETED':
-      return { 
-        label: 'Completed', 
-        classes: 'bg-emerald-50 text-emerald-700 border-emerald-200 font-bold' 
+      return {
+        label: 'Completed',
+        classes: 'bg-emerald-50 text-emerald-700 border-emerald-200 font-bold'
       };
     case 'CANCELLED':
-      return { 
-        label: 'Cancelled', 
-        classes: 'bg-rose-50 text-rose-700 border-rose-200 font-bold' 
+      return {
+        label: 'Cancelled',
+        classes: 'bg-rose-50 text-rose-700 border-rose-200 font-bold'
       };
     case 'ASSIGNED':
-      return { 
-        label: 'Assigned', 
-        classes: 'bg-teal-50 text-teal-700 border-teal-200 font-bold' 
+      return {
+        label: 'Assigned',
+        classes: 'bg-teal-50 text-teal-700 border-teal-200 font-bold'
       };
     case 'NOT_COMPLETED':
     case 'NO_SHOW':
@@ -233,9 +233,9 @@ export const getStatusConfig = (status: string, rawDate?: string | null) => {
         classes: 'bg-slate-100 text-slate-700 border-slate-300 font-bold'
       };
     default:
-      return { 
-        label: status ? status.replace(/_/g, ' ') : 'Confirmed', 
-        classes: 'bg-slate-50 text-slate-700 border-slate-200' 
+      return {
+        label: status ? status.replace(/_/g, ' ') : 'Confirmed',
+        classes: 'bg-slate-50 text-slate-700 border-slate-200'
       };
   }
 };
@@ -497,10 +497,10 @@ const MyBookings = () => {
         mapUrl: isVideo
           ? null
           : buildGoogleMapsUrl({
-              latitude: b.hospitalLatitude,
-              longitude: b.hospitalLongitude,
-              query: b.hospitalFullAddress || [b.hospitalName, b.hospitalAddress].filter(Boolean).join(', '),
-            }),
+            latitude: b.hospitalLatitude,
+            longitude: b.hospitalLongitude,
+            query: b.hospitalFullAddress || [b.hospitalName, b.hospitalAddress].filter(Boolean).join(', '),
+          }),
         status: b.status,
         effectiveStatus,
         opRecord: b,
@@ -536,10 +536,10 @@ const MyBookings = () => {
       const mapUrl = isHome
         ? buildGoogleMapsUrl({ query: l.collectionAddress })
         : buildGoogleMapsUrl({
-            latitude: l.hospitalLatitude ?? l.hospital?.latitude,
-            longitude: l.hospitalLongitude ?? l.hospital?.longitude,
-            query: [labName, l.laboratoryAddress || labAddressParts].filter(Boolean).join(', '),
-          });
+          latitude: l.hospitalLatitude ?? l.hospital?.latitude,
+          longitude: l.hospitalLongitude ?? l.hospital?.longitude,
+          query: [labName, l.laboratoryAddress || labAddressParts].filter(Boolean).join(', '),
+        });
 
       const unified: UnifiedBooking = {
         id: l.id,
@@ -698,7 +698,7 @@ const MyBookings = () => {
           ) : displayedBookings.length > 0 ? (
             displayedBookings.map((booking) => {
               const statusCfg = getStatusConfig(booking.effectiveStatus);
-              
+
               return (
                 <div key={booking.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
                   {/* Top row */}
@@ -706,12 +706,12 @@ const MyBookings = () => {
                     <div className="flex items-center gap-2">
                       <div className={cn('w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border bg-white',
                         booking.type === 'LAB' ? 'text-blue-600 border-blue-200' :
-                        booking.type === 'NURSING' ? 'text-teal-600 border-teal-200' :
-                        'text-indigo-600 border-indigo-200'
+                          booking.type === 'NURSING' ? 'text-teal-600 border-teal-200' :
+                            'text-indigo-600 border-indigo-200'
                       )}>
                         {booking.type === 'LAB' ? <TestTube className="w-4 h-4" /> :
-                         booking.type === 'NURSING' ? <Home className="w-4 h-4" /> :
-                         <Stethoscope className="w-4 h-4" />}
+                          booking.type === 'NURSING' ? <Home className="w-4 h-4" /> :
+                            <Stethoscope className="w-4 h-4" />}
                       </div>
                       <span className="text-[11px] font-black text-slate-700 uppercase tracking-wide">
                         {booking.serviceTypeLabel}

@@ -277,10 +277,25 @@ export default function PrivacyPolicy() {
                 <p>
                   You may request the deletion of your account and personal data through any of the following verified channels:
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
+                    <span className="text-xs font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
+                      Method 1: In-App Delete Account
+                    </span>
+                    <p className="text-xs text-slate-700 mt-2 font-medium">
+                      Go directly to <strong>Profile → Delete Account</strong> inside the MediQuee app.
+                    </p>
+                    <p className="text-xs font-bold text-rose-700 mt-1">
+                      Instant Complete Erasure
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Confirm the deletion warning to permanently erase your profile and all linked records from our database immediately.
+                    </p>
+                  </div>
+
                   <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
                     <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                      Method 1: Email Request
+                      Method 2: Email Request
                     </span>
                     <p className="text-xs text-slate-700 mt-2 font-medium">
                       Send an email from your registered email address to:
@@ -295,7 +310,7 @@ export default function PrivacyPolicy() {
 
                   <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
                     <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                      Method 2: Support Helpline
+                      Method 3: Support Helpline
                     </span>
                     <p className="text-xs text-slate-700 mt-2 font-medium">
                       Call our dedicated patient data support desk:
@@ -309,9 +324,9 @@ export default function PrivacyPolicy() {
                   </div>
                 </div>
 
-                <h3 className="font-bold text-slate-900 text-sm pt-2">B. Identity Verification for Deletion</h3>
+                <h3 className="font-bold text-slate-900 text-sm pt-2">B. Verification &amp; Immediate Complete Database Deletion</h3>
                 <p>
-                  To protect your account from unauthorized, accidental, or malicious deletion, all deletion requests require identity verification via a secure one-time password (OTP) delivered to your registered mobile phone number. Once verified, the deletion procedure begins immediately.
+                  When you tap <strong>Profile → Delete Account</strong> while signed in and confirm the deletion alert, your user profile and all associated database records (personal details, saved addresses, bookings, prescriptions, reports, notifications, and logs) are permanently deleted immediately. Email and phone support requests are verified via a one-time password (OTP) sent to your registered mobile number prior to deletion.
                 </p>
 
                 <h3 className="font-bold text-slate-900 text-sm pt-2">C. Deletion Timeline & What Gets Erased</h3>
@@ -342,8 +357,8 @@ export default function PrivacyPolicy() {
                       </tr>
                       <tr>
                         <td className="p-3 font-semibold text-slate-800">Active Database Purge</td>
-                        <td className="p-3 text-slate-600">User account record permanently anonymized and unlinked across all operational nodes.</td>
-                        <td className="p-3 text-slate-700">Within 30 days</td>
+                        <td className="p-3 text-slate-600">User account record, appointments, reports, prescriptions, reviews, notifications, and logs permanently erased.</td>
+                        <td className="p-3 font-bold text-emerald-700">Immediate (In-App) / Within 30 days (Offline)</td>
                       </tr>
                     </tbody>
                   </table>

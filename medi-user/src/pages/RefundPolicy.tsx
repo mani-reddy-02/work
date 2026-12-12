@@ -165,7 +165,7 @@ export default function RefundPolicy() {
                 </div>
               </a>
               <a
-                href="tel:+919014535199"
+                href="tel:+918331045500"
                 className="flex items-center gap-3 p-4 rounded-2xl bg-slate-50 border border-slate-200 hover:border-blue-300 transition-colors"
               >
                 <Phone className="w-5 h-5 text-blue-600 shrink-0" />
@@ -173,7 +173,7 @@ export default function RefundPolicy() {
                   <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
                     Support Helpline (Mon–Sat, 8 AM – 8 PM IST)
                   </span>
-                  <span className="text-sm font-bold text-slate-900">+91-9014535199</span>
+                  <span className="text-sm font-bold text-slate-900">+91-8331045500</span>
                 </div>
               </a>
             </div>

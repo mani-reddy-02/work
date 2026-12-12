@@ -39,7 +39,9 @@ describe('Payment Gateway Compliance Pages & Footer', () => {
     }
 
     expect(screen.getByText('mediqueetech@gmail.com')).toBeInTheDocument();
-    expect(screen.getByText('+91-9014535199')).toBeInTheDocument();
+    expect(screen.getByText('+91-8331045500')).toBeInTheDocument();
+    const footerEl = document.querySelector('footer');
+    expect(footerEl).toHaveClass('hidden', 'md:block');
   });
 
   test('RefundPolicy renders cancellation windows and 5-7 business days timeline', () => {
@@ -57,7 +59,7 @@ describe('Payment Gateway Compliance Pages & Footer', () => {
     render(<ContactUs />);
     expect(screen.getByRole('heading', { name: /Contact MediQuee/i })).toBeInTheDocument();
     expect(screen.getByText('mediqueetech@gmail.com')).toBeInTheDocument();
-    expect(screen.getByText('+91-9014535199')).toBeInTheDocument();
+    expect(screen.getByText('+91-8331045500')).toBeInTheDocument();
     expect(screen.getByText(/Andhra Pradesh/i)).toBeInTheDocument();
 
     // Validation error on empty submit

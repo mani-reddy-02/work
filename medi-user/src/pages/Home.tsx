@@ -427,7 +427,7 @@ const Home = () => {
           "https://www.instagram.com/medi.quee/"
         ],
         "description": "MediQuee (mediquee.in) is a digital healthcare platform in India for in-person hospital outpatient (OP) appointments, verified telemedicine video consultations, home nursing care, and diagnostic lab tests.",
-        "telephone": "+91-9014535199",
+        "telephone": "+91-8331045500",
         "email": "mediqueetech@gmail.com",
         "address": {
           "@type": "PostalAddress",

@@ -27,10 +27,10 @@ In compliance with the **Digital Personal Data Protection Act, 2023 (DPDPA)** an
 3. Verify your identity using the SMS OTP sent to your registered mobile device.
 4. Your account will be queued for immediate deactivation and permanent erasure.
 
-### Option 3: Request Deletion In-App
-1. Open the MediQuee app and navigate to **Profile** -> **Help & Support**.
-2. Select **Report a Problem / Request Account Deletion**.
-3. Confirm with your account password/OTP.
+### Option 3: Instant Deletion In-App
+1. Open the MediQuee app or `https://mediquee.in` and navigate to **Profile** -> **Delete Account**.
+2. Review the warning prompt explaining all data will be permanently deleted and tap **Okay, Delete All Data**.
+3. Your user profile and all linked records are permanently erased from the database immediately.
 
 ---
 

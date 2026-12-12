@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { Role } from '@prisma/client';
 import { buildPhoneVariants, isSamePhoneNumber } from '../../utils/phone';
 import { processAvatarUpload } from '../../utils/iconUpload';
+import { storageService, type StorageBucket } from '../../services/storage.service';
 
 const fallbackLanguageStore = new Map<string, 'en' | 'te'>();
 
@@ -432,6 +433,147 @@ export const changePassword = async (req: Request, res: Response, next: NextFunc
     });
 
     res.json({ success: true, message: 'Password updated successfully' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+function parseStorageTargetFromUrl(rawUrl?: string | null): { bucket: StorageBucket; fileName: string } | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  const match = trimmed.match(/\/(?:uploads|storage\/v1\/object\/(?:public|sign))\/(reports|licenses|avatars|attachments|icons)\/([^?#]+)/i);
+  if (!match) return null;
+  return {
+    bucket: match[1].toLowerCase() as StorageBucket,
+    fileName: decodeURIComponent(match[2]),
+  };
+}
+
+/**
+ * DELETE /api/v1/users/me
+ * Permanently erases a patient user's profile and all associated database records & uploaded files.
+ */
+export const deleteMe = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = req.user!.id;
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        role: true,
+        phone: true,
+        email: true,
+        avatar: true,
+      },
+    });
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'User account not found' },
+      });
+    }
+
+    if (user.role !== Role.PATIENT) {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: 'FORBIDDEN',
+          message: 'Hospital and administrator staff accounts must be deactivated by your administrator.',
+        },
+      });
+    }
+
+    const storageFilesToDelete: Array<{ bucket: StorageBucket; fileName: string }> = [];
+    const parsedAvatar = parseStorageTargetFromUrl(user.avatar);
+    if (parsedAvatar) {
+      storageFilesToDelete.push(parsedAvatar);
+    }
+
+    const phoneVariants = user.phone ? buildPhoneVariants(user.phone) : [];
+
+    await prisma.$transaction(async (tx) => {
+      const [opBookings, labBookings, nursingBookings, patientReports] = await Promise.all([
+        tx.oPBooking.findMany({ where: { patientId: userId }, select: { id: true } }),
+        tx.labBooking.findMany({ where: { patientId: userId }, select: { id: true, reportUrl: true } }),
+        tx.homeNursingBooking.findMany({ where: { userId }, select: { id: true } }),
+        tx.patientReport.findMany({ where: { userId }, select: { id: true, fileUrl: true } }),
+      ]);
+
+      const opIds = opBookings.map((b) => b.id);
+      const labIds = labBookings.map((b) => b.id);
+      const nursingIds = nursingBookings.map((b) => b.id);
+      const allBookingIds = [...opIds, ...labIds, ...nursingIds];
+
+      for (const lab of labBookings) {
+        const target = parseStorageTargetFromUrl(lab.reportUrl);
+        if (target) storageFilesToDelete.push(target);
+      }
+      for (const rep of patientReports) {
+        const target = parseStorageTargetFromUrl(rep.fileUrl);
+        if (target) storageFilesToDelete.push(target);
+      }
+
+      if (allBookingIds.length > 0) {
+        await tx.settlementItem.deleteMany({ where: { bookingId: { in: allBookingIds } } });
+        await tx.callLog.deleteMany({ where: { bookingId: { in: allBookingIds } } });
+        await tx.paymentTransaction.deleteMany({ where: { bookingId: { in: allBookingIds } } });
+      }
+
+      if (opIds.length > 0) {
+        await tx.videoConsultation.deleteMany({ where: { bookingId: { in: opIds } } });
+        await tx.patientVitals.deleteMany({ where: { bookingId: { in: opIds } } });
+        await tx.doctorLabOrder.deleteMany({ where: { bookingId: { in: opIds } } });
+        await tx.prescription.deleteMany({ where: { bookingId: { in: opIds } } });
+        await tx.review.deleteMany({ where: { opBookingId: { in: opIds } } });
+        await tx.oPBooking.deleteMany({ where: { id: { in: opIds } } });
+      }
+
+      await tx.patientVitals.deleteMany({ where: { patientId: userId } });
+      await tx.patientReport.deleteMany({ where: { userId } });
+      await tx.labBooking.deleteMany({ where: { patientId: userId } });
+      await tx.homeNursingBooking.deleteMany({ where: { userId } });
+      await tx.notification.deleteMany({ where: { userId } });
+
+      await tx.reviewResponse.deleteMany({ where: { responderId: userId } });
+      await tx.reviewReport.deleteMany({ where: { reporterId: userId } });
+      await tx.reviewModerationLog.deleteMany({ where: { adminId: userId } });
+      await tx.reviewInvitation.deleteMany({ where: { userId } });
+      await tx.review.deleteMany({ where: { userId } });
+
+      await tx.paymentTransaction.deleteMany({ where: { userId } });
+      await tx.callLog.deleteMany({ where: { initiatedById: userId } });
+
+      if (phoneVariants.length > 0) {
+        await tx.whatsAppOtp.deleteMany({ where: { phone: { in: phoneVariants } } });
+        await tx.whatsAppMessageLog.deleteMany({ where: { recipient: { in: phoneVariants } } });
+        await tx.callLog.deleteMany({
+          where: {
+            OR: [
+              { fromPhone: { in: phoneVariants } },
+              { toPhone: { in: phoneVariants } },
+            ],
+          },
+        });
+      }
+
+      await tx.user.delete({ where: { id: userId } });
+    });
+
+    fallbackLanguageStore.delete(userId);
+
+    // Best-effort removal of uploaded avatar and patient report files from cloud/local storage
+    for (const file of storageFilesToDelete) {
+      await storageService.deleteFile(file.bucket, file.fileName).catch((err) => {
+        console.warn(`[deleteMe] Failed removing file ${file.bucket}/${file.fileName}:`, err?.message || err);
+      });
+    }
+
+    res.json({
+      success: true,
+      message: 'Your account and all associated data have been permanently deleted.',
+    });
   } catch (error) {
     next(error);
   }

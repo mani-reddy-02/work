@@ -45,7 +45,7 @@ export default function ContactUs() {
     <div className="bg-slate-50 text-slate-800">
       <SEOHead
         title="Contact Us"
-        description="Contact MediQuee Healthcare Solutions for booking help, payment support, or refund inquiries at mediqueetech@gmail.com or +91-9014535199."
+        description="Contact MediQuee Healthcare Solutions for booking help, payment support, or refund inquiries at mediqueetech@gmail.com or +91-8331045500."
         canonicalUrl="https://mediquee.in/contact"
       />
 
@@ -113,7 +113,7 @@ export default function ContactUs() {
               </a>
 
               <a
-                href="tel:+919014535199"
+                href="tel:+918331045500"
                 className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-100 hover:border-emerald-300 transition-colors flex items-start gap-3 block"
               >
                 <Phone className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
@@ -121,7 +121,7 @@ export default function ContactUs() {
                   <h2 className="text-xs font-bold uppercase tracking-wider text-emerald-800">
                     Support Phone Number
                   </h2>
-                  <p className="text-sm font-bold text-slate-900 mt-0.5">+91-9014535199</p>
+                  <p className="text-sm font-bold text-slate-900 mt-0.5">+91-8331045500</p>
                   <p className="text-xs text-slate-500 mt-0.5">Direct patient &amp; payment assistance</p>
                 </div>
               </a>
@@ -174,7 +174,7 @@ export default function ContactUs() {
                       Inquiry Prepared for MediQuee Support
                     </h3>
                     <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                      Thank you, <strong>{name}</strong>. For fastest tracking, click below to send this directly via your email app to <strong>mediqueetech@gmail.com</strong>, or call <strong>+91-9014535199</strong>.
+                      Thank you, <strong>{name}</strong>. For fastest tracking, click below to send this directly via your email app to <strong>mediqueetech@gmail.com</strong>, or call <strong>+91-8331045500</strong>.
                     </p>
                     <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
                       <a

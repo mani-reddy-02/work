@@ -19,6 +19,8 @@ const envSchema = z.object({
   META_WA_PHONE_NUMBER_ID: z.string().optional(),
   META_WA_ACCESS_TOKEN: z.string().optional(),
   META_WA_TEMPLATE_NAME: z.string().optional(),
+  META_WA_OTP_TEMPLATE_NAME: z.string().optional(),
+  META_WA_TEMPLATE_LANGUAGE: z.string().default('en'),
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().default('gemini-3.8-flash'),
   GROQ_API_KEY: z.string().optional(),

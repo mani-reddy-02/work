@@ -36,7 +36,7 @@ export interface PlatformSettingsData {
 const DEFAULT_SETTINGS: PlatformSettingsData = {
   platformName: 'MediQuee Healthcare Platform',
   supportEmail: 'support@mediquee.in',
-  supportPhone: '+91 800-MEDIQUEE',
+  supportPhone: '+91 8331045500',
   emergencyHelpline: '+91 99999 99999',
   operatingHours: '24/7 Multi-Specialty Support',
   requireHospitalVerification: true,

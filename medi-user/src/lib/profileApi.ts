@@ -80,4 +80,38 @@ export const profileApi = {
       };
     }
   },
+
+  async deleteAccount(): Promise<{ success: boolean; message?: string; error?: string }> {
+    const token = localStorage.getItem('mediquee_token');
+    if (!token) {
+      return { success: false, error: 'Not authenticated' };
+    }
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/users/me`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        return {
+          success: false,
+          error: json?.error?.message || 'Failed to delete account. Please try again.',
+        };
+      }
+
+      return {
+        success: true,
+        message: json?.message || 'Your account and all associated data have been permanently deleted.',
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err.message || 'Network error. Could not delete account.',
+      };
+    }
+  },
 };

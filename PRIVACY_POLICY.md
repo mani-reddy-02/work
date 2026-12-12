@@ -58,7 +58,7 @@ Under the Digital Personal Data Protection Act (DPDPA 2023), every MediQuee user
 ### How to Request Data Deletion:
 1. **Via Email:** Send an email from your registered email address to **[privacy@mediquee.com](mailto:privacy@mediquee.com)** or **[support@mediquee.com](mailto:support@mediquee.com)** with the subject line *"Account Deletion Request"* and your registered mobile phone number.
 2. **Via Helpline:** Call our patient support desk at **+91 8331045500** (Mon–Sat, 9 AM – 7 PM IST).
-3. **In-App:** Submit an account deletion request through your Profile settings.
+3. **In-App (Instant):** Go to **Profile → Delete Account** and confirm the deletion alert to immediately erase your user profile and all associated records from the database.
 
 ### Verification:
 To prevent fraudulent or malicious requests, an OTP verification code is sent to your registered phone number prior to processing the deletion.

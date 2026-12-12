@@ -1,11 +1,11 @@
 import {
   Settings, User, MapPin, CreditCard, Users,
   FileText, HelpCircle, LogOut, ChevronRight,
-  ShieldCheck, Mail, Phone, Camera, Calendar, ClipboardList
+  ShieldCheck, Mail, Phone, Camera, Trash2, AlertTriangle
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useState } from 'react';
-import { useProfile, updateGlobalProfile } from '../lib/profile';
+import { useProfile } from '../lib/profile';
 import { useAuth } from '../lib/auth';
 import { profileApi } from '../lib/profileApi';
 import { UserAvatar, AvatarPickerModal } from '../components/UserAvatar';
@@ -68,12 +68,31 @@ const Profile = () => {
   const { profile, isLoading } = useProfile();
   const { logout } = useAuth();
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const navigate = useNavigate();
 
   const handleLogout = () => {
     setShowLogoutModal(false);
     logout();
+    navigate('/login');
+  };
+
+  const handleConfirmDeleteAccount = async () => {
+    setIsDeletingAccount(true);
+    setDeleteError(null);
+    const res = await profileApi.deleteAccount();
+    setIsDeletingAccount(false);
+
+    if (!res.success) {
+      setDeleteError(res.error || 'Failed to delete your account. Please try again.');
+      return;
+    }
+
+    setShowDeleteModal(false);
+    logout(true);
     navigate('/login');
   };
 
@@ -186,8 +205,84 @@ const Profile = () => {
             </div>
             <ChevronRight className="w-5 h-5 text-slate-400 group-hover:text-red-500 group-hover:translate-x-0.5 transition-all shrink-0 ml-2" />
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setDeleteError(null);
+              setShowDeleteModal(true);
+            }}
+            className="w-full flex items-center p-4 sm:p-5 hover:bg-rose-50/70 transition-all group md:bg-white md:rounded-2xl md:border md:border-rose-100 md:shadow-sm hover:shadow-md cursor-pointer text-left"
+          >
+            <div className="w-11 h-11 rounded-xl bg-rose-50 flex items-center justify-center text-rose-600 mr-4 shrink-0">
+              <Trash2 className="w-5 h-5" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="font-semibold text-rose-700 text-sm sm:text-base truncate">Delete Account</p>
+              <p className="text-xs text-slate-500 mt-0.5 truncate">Permanently delete your profile &amp; all data</p>
+            </div>
+            <ChevronRight className="w-5 h-5 text-slate-400 group-hover:text-rose-600 group-hover:translate-x-0.5 transition-all shrink-0 ml-2" />
+          </button>
         </div>
       </div>
+
+      {/* Delete Account Confirmation Alert */}
+      {showDeleteModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-slate-900/60 backdrop-blur-sm"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="delete-account-alert-title"
+        >
+          <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-2xl border border-rose-100 animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex items-center gap-3 mb-3">
+              <div className="w-11 h-11 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 shrink-0">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 id="delete-account-alert-title" className="text-lg font-extrabold text-slate-900">
+                  Delete Account Permanently?
+                </h3>
+                <p className="text-xs font-semibold text-rose-600">This action cannot be undone</p>
+              </div>
+            </div>
+
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-3">
+              Clicking <strong>Okay, Delete All Data</strong> will permanently delete your MediQuee user profile and completely erase all of your data from our database, including:
+            </p>
+            <ul className="text-xs text-slate-600 space-y-1.5 bg-rose-50/60 border border-rose-100 rounded-xl p-3.5 mb-5 list-disc pl-6">
+              <li>Personal profile, login credentials, saved addresses, and family members</li>
+              <li>OP appointments, video consultations, lab tests, and home nursing bookings</li>
+              <li>Prescriptions, uploaded medical reports, reviews, notifications, and logs</li>
+            </ul>
+
+            {deleteError && (
+              <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+                {deleteError}
+              </div>
+            )}
+
+            <div className="flex gap-3">
+              <button
+                type="button"
+                disabled={isDeletingAccount}
+                onClick={() => setShowDeleteModal(false)}
+                className="flex-1 py-3 bg-slate-100 text-slate-700 font-semibold rounded-xl hover:bg-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingAccount}
+                onClick={handleConfirmDeleteAccount}
+                className="flex-1 py-3 bg-rose-600 text-white font-bold rounded-xl hover:bg-rose-700 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                {isDeletingAccount ? 'Deleting...' : 'Okay, Delete All Data'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Logout Modal */}
       {showLogoutModal && (
