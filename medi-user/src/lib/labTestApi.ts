@@ -113,7 +113,6 @@ export interface LabBookingRecord {
   hospitalId?: string;
   patientName: string;
   patientPhone: string;
-  paymentStatus?: string;
   paymentMethod?: string | null;
   payoutEligible?: boolean;
   patientAge?: number;

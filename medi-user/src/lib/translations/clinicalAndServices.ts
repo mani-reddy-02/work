@@ -243,7 +243,6 @@ export const clinicalAndServicesTranslations: Record<string, string> = {
   "Platform Convenience Fee": "ప్లాట్‌ఫారమ్ కన్వీనియన్స్ ఫీజు",
   "Total Consultation Fee": "మొత్తం కన్సల్టేషన్ రుసుము",
   "Total Amount Payable": "చెల్లించవలసిన మొత్తం",
-  "Pay Online (UPI / Card / NetBanking)": "ఆన్‌లైన్‌లో చెల్లించండి (UPI / కార్డ్ / నెట్‌బ్యాంకింగ్)",
   "Confirm & Book Appointment": "నిర్ధారించి అపాయింట్‌మెంట్ బుక్ చేయండి",
   "Confirm & Schedule Appointment": "నిర్ధారించి అపాయింట్‌మెంట్ షెడ్యూల్ చేయండి",
   "Confirming Appointment...": "అపాయింట్‌మెంట్ నిర్ధారిస్తోంది...",
