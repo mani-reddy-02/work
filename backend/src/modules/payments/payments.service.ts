@@ -5,6 +5,7 @@ import { BookingStatus, LabBookingStatus } from '@prisma/client';
 import { getRazorpayClient, isRazorpayConfigured } from './razorpay.client';
 import { getPayuConfig, isPayuConfigured } from './payu.client';
 import { sendNotification } from '../notifications/notifications.service';
+import { isPayAtHospitalMethod } from '../../utils/paymentMode';
 
 export type PaymentGatewayType = 'payu' | 'razorpay';
 
@@ -112,6 +113,66 @@ export class PaymentsService {
     if (!isOwner && !isHospitalStaff) {
       const err: any = new Error('Forbidden: You do not have permission to access this booking payment');
       err.statusCode = 403;
+      throw err;
+    }
+  }
+
+  /**
+   * Ensures a booking is eligible for online payment gateway checkout (not already paid or set to Pay at Hospital).
+   */
+  static async assertBookingPayableOnline(serviceType: ServiceType, bookingId: string): Promise<void> {
+    let status: string | null | undefined;
+    let paymentStatus: string | null | undefined;
+    let paymentMethod: string | null | undefined;
+
+    switch (serviceType) {
+      case 'OP_BOOKING':
+      case 'VIDEO_CONSULTATION': {
+        const b = await prisma.oPBooking.findUnique({
+          where: { id: bookingId },
+          select: { status: true, paymentStatus: true, paymentMethod: true }
+        });
+        status = b?.status;
+        paymentStatus = b?.paymentStatus;
+        paymentMethod = b?.paymentMethod;
+        break;
+      }
+      case 'LAB_BOOKING':
+      case 'HOME_SAMPLE': {
+        const b = await prisma.labBooking.findUnique({
+          where: { id: bookingId },
+          select: { status: true, paymentStatus: true, paymentMethod: true }
+        });
+        status = b?.status;
+        paymentStatus = b?.paymentStatus;
+        paymentMethod = b?.paymentMethod;
+        break;
+      }
+      case 'HOME_NURSING': {
+        const b = await prisma.homeNursingBooking.findUnique({
+          where: { id: bookingId },
+          select: { status: true, paymentStatus: true, paymentMethod: true }
+        });
+        status = b?.status;
+        paymentStatus = b?.paymentStatus;
+        paymentMethod = b?.paymentMethod;
+        break;
+      }
+    }
+
+    if (status === 'CANCELLED') {
+      const err: any = new Error('Cannot initiate online payment for a cancelled booking.');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (paymentStatus === 'PAID') {
+      const err: any = new Error('Payment has already been completed for this booking.');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (isPayAtHospitalMethod(paymentMethod)) {
+      const err: any = new Error('This booking is configured as Pay at Hospital and does not require online payment.');
+      err.statusCode = 400;
       throw err;
     }
   }
@@ -255,6 +316,13 @@ export class PaymentsService {
    * 2. Creates a Payment Order (PayU Hosted or Razorpay) server-side with independent price calculation
    */
   static async createOrder(params: CreateOrderParams) {
+    await this.assertBookingAccess(params.serviceType, params.bookingId, {
+      id: params.userId,
+      role: params.userRole,
+      hospitalId: params.userHospitalId
+    });
+    await this.assertBookingPayableOnline(params.serviceType, params.bookingId);
+
     const gateway = this.getActiveGateway(params.gateway);
     if (gateway === 'none') {
       const err: any = new Error('No payment gateway is configured on this server.');
@@ -387,6 +455,9 @@ export class PaymentsService {
           where: { id: bookingId },
           data: {
             status: BookingStatus.WAITING,
+            paymentStatus: 'PAID',
+            paymentMethod: method || 'RAZORPAY',
+            payoutEligible: !existing.isWalkIn,
           },
           include: {
             hospital: { select: { id: true, name: true } },
@@ -468,7 +539,10 @@ export class PaymentsService {
         const updated = await prisma.labBooking.update({
           where: { id: bookingId },
           data: {
-            status: LabBookingStatus.REQUESTED
+            status: LabBookingStatus.REQUESTED,
+            paymentStatus: 'PAID',
+            paymentMethod: method || 'RAZORPAY',
+            payoutEligible: true,
           },
           include: {
             patient: { select: { id: true, name: true } }
@@ -529,7 +603,8 @@ export class PaymentsService {
           data: {
             status: 'CONFIRMED',
             paymentStatus: 'PAID',
-            paymentMethod: method || 'RAZORPAY'
+            paymentMethod: method || 'RAZORPAY',
+            payoutEligible: true,
           },
           include: {
             service: { select: { name: true } }
@@ -1411,5 +1486,143 @@ export class PaymentsService {
       failureReason: tx.failureReason,
       metadata: tx.metadata,
     };
+  }
+
+  /**
+   * Marks a Pay at Hospital / cash / counter booking as PAID once collected by authorized hospital/lab staff.
+   * Keeps payoutEligible = false so hospital direct collections are excluded from online payouts.
+   */
+  static async markPayAtHospitalCollected(params: {
+    serviceType: ServiceType;
+    bookingId: string;
+    actor: { id: string; role?: string; hospitalId?: string | null };
+  }) {
+    const { serviceType, bookingId, actor } = params;
+    const allowedStaffRoles = new Set([
+      'SUPER_ADMIN',
+      'HOSPITAL_ADMIN',
+      'RECEPTIONIST',
+      'DOCTOR',
+      'LAB_ADMIN',
+      'NURSE',
+      'HOSPITAL',
+      'LAB_TECHNICIAN',
+    ]);
+
+    const role = String(actor.role || '').toUpperCase();
+    if (!allowedStaffRoles.has(role)) {
+      const err: any = new Error('Forbidden: Only authorized hospital or lab staff can mark Pay at Hospital payments as collected.');
+      err.statusCode = 403;
+      throw err;
+    }
+
+    const assertHospitalAccess = (hospitalId?: string | null, status?: string | null) => {
+      if (role !== 'SUPER_ADMIN' && (!actor.hospitalId || actor.hospitalId !== hospitalId)) {
+        const err: any = new Error('Forbidden: You are not authorized to collect payment for another hospital.');
+        err.statusCode = 403;
+        throw err;
+      }
+      if (status === 'CANCELLED') {
+        const err: any = new Error('Cannot mark a cancelled booking as paid.');
+        err.statusCode = 400;
+        throw err;
+      }
+    };
+
+    switch (serviceType) {
+      case 'OP_BOOKING':
+      case 'VIDEO_CONSULTATION': {
+        const existing = await prisma.oPBooking.findUnique({ where: { id: bookingId } });
+        if (!existing) {
+          const err: any = new Error(`Appointment #${bookingId} not found`);
+          err.statusCode = 404;
+          throw err;
+        }
+        assertHospitalAccess(existing.hospitalId, existing.status);
+
+        const updated = await prisma.oPBooking.update({
+          where: { id: bookingId },
+          data: {
+            paymentStatus: 'PAID',
+            paymentMethod: existing.paymentMethod || 'PAY_AT_HOSPITAL',
+            payoutEligible: false,
+            ...(existing.status === BookingStatus.PENDING ? { status: BookingStatus.WAITING } : {}),
+          },
+          select: {
+            id: true,
+            status: true,
+            paymentStatus: true,
+            paymentMethod: true,
+            payoutEligible: true,
+            fee: true,
+          },
+        });
+        return { serviceType, ...updated };
+      }
+
+      case 'LAB_BOOKING':
+      case 'HOME_SAMPLE': {
+        const existing = await prisma.labBooking.findUnique({ where: { id: bookingId } });
+        if (!existing) {
+          const err: any = new Error(`Lab booking #${bookingId} not found`);
+          err.statusCode = 404;
+          throw err;
+        }
+        assertHospitalAccess(existing.hospitalId, existing.status);
+
+        const updated = await prisma.labBooking.update({
+          where: { id: bookingId },
+          data: {
+            paymentStatus: 'PAID',
+            paymentMethod: existing.paymentMethod || 'PAY_AT_HOSPITAL',
+            payoutEligible: false,
+            ...(existing.status === LabBookingStatus.PAYMENT_PENDING
+              ? { status: LabBookingStatus.REQUESTED }
+              : {}),
+          },
+          select: {
+            id: true,
+            status: true,
+            paymentStatus: true,
+            paymentMethod: true,
+            payoutEligible: true,
+            totalAmount: true,
+          },
+        });
+        return { serviceType, ...updated };
+      }
+
+      case 'HOME_NURSING': {
+        const existing = await prisma.homeNursingBooking.findUnique({ where: { id: bookingId } });
+        if (!existing) {
+          const err: any = new Error(`Home nursing booking #${bookingId} not found`);
+          err.statusCode = 404;
+          throw err;
+        }
+        assertHospitalAccess(existing.hospitalId, existing.status);
+
+        const updated = await prisma.homeNursingBooking.update({
+          where: { id: bookingId },
+          data: {
+            paymentStatus: 'PAID',
+            paymentMethod: existing.paymentMethod || 'PAY_AT_HOSPITAL',
+            payoutEligible: false,
+            ...(existing.status === 'PAYMENT_PENDING' ? { status: 'CONFIRMED' } : {}),
+          },
+          select: {
+            id: true,
+            status: true,
+            paymentStatus: true,
+            paymentMethod: true,
+            payoutEligible: true,
+            totalAmount: true,
+          },
+        });
+        return { serviceType, ...updated };
+      }
+
+      default:
+        throw new Error(`Unsupported service type: ${serviceType}`);
+    }
   }
 }

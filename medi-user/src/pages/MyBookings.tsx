@@ -26,6 +26,7 @@ import { opAppointmentApi, type OpBookingRecord } from '../lib/opAppointmentApi'
 import { labBookingApi, type LabBookingRecord } from '../lib/labTestApi';
 import { homeNursingApi, type HomeNursingBookingRecord } from '../lib/homeNursingApi';
 import { reviewsApi, type ReviewInvitationDto } from '../lib/reviewsApi';
+import { getPaymentDisplayInfo } from '../lib/paymentDisplay';
 
 interface UnifiedBooking {
   id: string;
@@ -811,11 +812,34 @@ const MyBookings = () => {
 
                   {/* Bottom Row */}
                   <div className="px-4 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
-                      <span className="font-semibold">ID:</span>
-                      <strong className="font-mono text-slate-900 font-bold truncate max-w-[90px] sm:max-w-[140px]">
-                        {booking.displayId}
-                      </strong>
+                    <div className="flex items-center gap-2 text-[11px] text-slate-500 flex-wrap">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-semibold">ID:</span>
+                        <strong className="font-mono text-slate-900 font-bold truncate max-w-[90px] sm:max-w-[140px]">
+                          {booking.displayId}
+                        </strong>
+                      </div>
+                      {(() => {
+                        const rawRec = booking.opRecord || booking.labRecord || booking.nursingRecord;
+                        if (!rawRec) return null;
+                        const amt =
+                          booking.type === 'OP'
+                            ? booking.opRecord?.fee
+                            : booking.type === 'LAB'
+                            ? booking.labRecord?.totalAmount
+                            : booking.nursingRecord?.totalAmount;
+                        const pInfo = getPaymentDisplayInfo({
+                          paymentMethod: rawRec.paymentMethod,
+                          paymentStatus: rawRec.paymentStatus,
+                          amount: amt,
+                          status: booking.status,
+                        });
+                        return (
+                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${pInfo.badgeClass}`}>
+                            {pInfo.shortLabel}
+                          </span>
+                        );
+                      })()}
                     </div>
                     <div className="flex items-center gap-2">
                       {booking.type === 'NURSING' && isNursingCompletable(booking.status, booking.rawDate) && (

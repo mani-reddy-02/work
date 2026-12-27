@@ -27,6 +27,7 @@ import { nurseApi, type NurseVisit } from "@/services/nurseApi"
 import { useLocation, useNavigate } from "react-router-dom"
 import { NurseVisitDetailModal } from "@/components/nurse/NurseVisitDetailModal"
 import { HospitalCallModal } from "@/components/common/HospitalCallModal"
+import { collectAtHospitalPayment, getHospitalPaymentInfo } from "@/services/paymentCollectionApi"
 
 export function NurseVisits() {
   const { toast } = useToast();
@@ -730,6 +731,51 @@ export function NurseVisits() {
                         <span className="font-bold text-amber-950">Patient Instructions:</span> {visit.notes}
                       </div>
                     )}
+
+                    {/* Payment Row */}
+                    {(() => {
+                      const pInfo = getHospitalPaymentInfo({
+                        paymentMethod: visit.paymentMethod,
+                        paymentStatus: visit.paymentStatus,
+                        amount: visit.totalAmount,
+                        status: visit.rawStatus,
+                      });
+                      return (
+                        <div className="flex items-center justify-between gap-2 mb-3 text-[12px]">
+                          <span className="text-muted font-medium">
+                            Fee: <strong className="text-[#0A1A3D]">₹{visit.totalAmount}</strong>
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className={cn("px-2 py-0.5 rounded-md text-[10px] font-bold", pInfo.badgeClass)}>
+                              {pInfo.shortLabel}
+                            </span>
+                            {pInfo.needsCollection && (
+                              <button
+                                type="button"
+                                disabled={actionLoadingId === visit.id}
+                                onClick={async (e) => {
+                                  e.stopPropagation();
+                                  if (!window.confirm(`Confirm ₹${visit.totalAmount} Cash / UPI collected from ${visit.name}?`)) return;
+                                  setActionLoadingId(visit.id);
+                                  try {
+                                    await collectAtHospitalPayment('HOME_NURSING', visit.id);
+                                    toast('Payment marked as collected!', 'success');
+                                    loadVisits(true);
+                                  } catch (err: any) {
+                                    toast(err.message || 'Failed to mark payment collected', 'error');
+                                  } finally {
+                                    setActionLoadingId(null);
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                Mark Paid
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {/* Direct Action Buttons */}
                     <div className="flex items-center gap-2 pt-2 border-t border-border/40">

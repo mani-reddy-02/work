@@ -270,7 +270,14 @@ const AppointmentDetails: React.FC = () => {
                    </div>
                    <div>
                        <p className="text-xs text-slate-500 font-medium mb-1">Payment Status</p>
-                       <p className="font-medium text-slate-900">{appointment.paymentStatus || 'Pending'}</p>
+                       <p className="font-medium text-slate-900">
+                         {appointment.paymentStatus || 'Pending'}
+                         {appointment.paymentMethod && (
+                           <span className="ml-1.5 text-xs text-slate-500">
+                             ({appointment.paymentMethod === 'PAY_AT_HOSPITAL' ? 'Pay at Hospital' : appointment.paymentMethod})
+                           </span>
+                         )}
+                       </p>
                    </div>
                 </div>
                 

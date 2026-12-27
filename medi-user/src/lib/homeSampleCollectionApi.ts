@@ -38,6 +38,7 @@ export interface CreateHomeSampleBookingPayload {
   patientEmail?: string;
   collectionAddress: string;
   notes?: string;
+  paymentMethod?: string;
 }
 
 

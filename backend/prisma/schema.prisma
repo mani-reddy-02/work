@@ -233,6 +233,8 @@ model OPBooking {
   isWalkIn                     Boolean            @default(false)
   tokenNumber                  Int?
   payoutEligible               Boolean            @default(true)
+  paymentStatus                String             @default("PAID")
+  paymentMethod                String?
   conditionId                  String?
   patientId                    String?
   reason                       String?
@@ -330,6 +332,7 @@ model HomeNursingBooking {
   status                       String         @default("CONFIRMED")
   paymentStatus                String         @default("PAID")
   paymentMethod                String?
+  payoutEligible               Boolean        @default(true)
   totalAmount                  Float
   createdAt                    DateTime       @default(now())
   updatedAt                    DateTime       @updatedAt
@@ -606,6 +609,9 @@ model LabBooking {
   sampleCollectedAt            DateTime?
   totalAmount                  Float
   homeCollectionFee            Float            @default(0.0)
+  paymentStatus                String           @default("PAID")
+  paymentMethod                String?
+  payoutEligible               Boolean          @default(true)
   createdAt                    DateTime         @default(now())
   updatedAt                    DateTime         @updatedAt
   hospitalAmount               Float?

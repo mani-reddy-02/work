@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../config/prisma';
+import { formatPaymentMethodLabel, isPayAtHospitalMethod } from '../../utils/paymentMode';
 
 export const getTransactions = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -30,7 +31,7 @@ export const getTransactions = async (req: Request, res: Response, next: NextFun
     });
 
     const labBookings = await prisma.labBooking.findMany({
-      where: { ...dateFilter },
+      where: { payoutEligible: true, status: { not: 'PAYMENT_PENDING' }, ...dateFilter },
       orderBy: { createdAt: 'desc' },
       take: 1000,
       include: {
@@ -40,7 +41,7 @@ export const getTransactions = async (req: Request, res: Response, next: NextFun
     });
 
     const nursingBookings = await prisma.homeNursingBooking.findMany({
-      where: { ...dateFilter },
+      where: { payoutEligible: true, status: { not: 'PAYMENT_PENDING' }, ...dateFilter },
       orderBy: { createdAt: 'desc' },
       take: 1000,
       include: {
@@ -196,7 +197,8 @@ export const getTransactionById = async (req: Request, res: Response, next: Next
       const adminCommissionAmount = op.mediqueeAmount ?? (grossAmount * (adminCommissionRate / 100));
 
       const isCancelled = op.status === 'CANCELLED';
-      const isPaid = !isCancelled && grossAmount > 0;
+      const isPayAtHospital = isPayAtHospitalMethod(op.paymentMethod) || op.isWalkIn;
+      const isPaid = !isCancelled && grossAmount > 0 && (op.paymentStatus === 'PAID' || (!op.paymentMethod && op.status !== 'PENDING'));
       const paymentStatus = isCancelled ? 'CANCELLED' : (isPaid ? 'PAID' : 'PENDING');
       const paymentDate = isPaid ? (op.status === 'COMPLETED' ? op.updatedAt : op.createdAt) : null;
       const bookingId = `OP-${op.id.substring(0, 8).toUpperCase()}`;
@@ -252,12 +254,12 @@ export const getTransactionById = async (req: Request, res: Response, next: Next
           payment: {
             transactionReference: `TX-${bookingId}`,
             gatewayReference: isPaid ? `PG_OP_${op.id.substring(0, 10).toUpperCase()}` : null,
-            paymentMethod: 'Online / OPD Payment',
+            paymentMethod: formatPaymentMethodLabel(op.paymentMethod, paymentStatus),
             paymentStatus,
             initiatedAt: op.createdAt,
             paymentDate,
-            refundStatus: isCancelled ? 'REFUND_PENDING' : 'NOT_APPLICABLE',
-            refundAmount: isCancelled ? grossAmount : 0,
+            refundStatus: isCancelled && !isPayAtHospital && grossAmount > 0 ? 'REFUND_PENDING' : 'NOT_APPLICABLE',
+            refundAmount: isCancelled && !isPayAtHospital ? grossAmount : 0,
             lastUpdatedAt: op.updatedAt
           },
           patient: {
@@ -361,8 +363,9 @@ export const getTransactionById = async (req: Request, res: Response, next: Next
       const adminCommissionAmount = lab.mediqueeAmount ?? (grossAmount * (adminCommissionRate / 100));
 
       const isCancelled = lab.status === 'CANCELLED';
-      const isSuccess = ['SAMPLE_COLLECTED', 'IN_LAB_PROCESSING', 'REPORT_UPLOAD_PENDING', 'REPORT_READY', 'COMPLETED'].includes(lab.status);
-      const paymentStatus = isCancelled ? 'CANCELLED' : (isSuccess ? 'PAID' : 'PENDING');
+      const isPayAtHospital = isPayAtHospitalMethod(lab.paymentMethod);
+      const isSuccess = lab.paymentStatus === 'PAID' || (!isPayAtHospital && ['SAMPLE_COLLECTED', 'IN_LAB_PROCESSING', 'REPORT_UPLOAD_PENDING', 'REPORT_READY', 'COMPLETED'].includes(lab.status));
+      const paymentStatus = isCancelled ? 'CANCELLED' : (isSuccess ? 'PAID' : (lab.paymentStatus || 'PENDING'));
       const paymentDate = isSuccess ? (lab.sampleCollectedAt || lab.updatedAt) : null;
       const bookingId = `LAB-${lab.id.substring(0, 8).toUpperCase()}`;
 
@@ -429,12 +432,12 @@ export const getTransactionById = async (req: Request, res: Response, next: Next
           payment: {
             transactionReference: `TX-${bookingId}`,
             gatewayReference: isSuccess ? `PG_LAB_${lab.id.substring(0, 10).toUpperCase()}` : null,
-            paymentMethod: 'Online Payment',
+            paymentMethod: formatPaymentMethodLabel(lab.paymentMethod, paymentStatus),
             paymentStatus,
             initiatedAt: lab.createdAt,
             paymentDate,
-            refundStatus: isCancelled ? 'REFUND_PENDING' : 'NOT_APPLICABLE',
-            refundAmount: isCancelled ? grossAmount : 0,
+            refundStatus: isCancelled && !isPayAtHospital && grossAmount > 0 ? 'REFUND_PENDING' : 'NOT_APPLICABLE',
+            refundAmount: isCancelled && !isPayAtHospital ? grossAmount : 0,
             lastUpdatedAt: lab.updatedAt
           },
           patient: {
@@ -518,6 +521,7 @@ export const getTransactionById = async (req: Request, res: Response, next: Next
 
       const isPaid = nursing.paymentStatus === 'PAID';
       const isCancelled = nursing.status === 'CANCELLED';
+      const isPayAtHospital = isPayAtHospitalMethod(nursing.paymentMethod);
       const paymentStatus = isCancelled ? 'CANCELLED' : (isPaid ? 'PAID' : (nursing.paymentStatus || 'PENDING'));
       const paymentDate = isPaid ? nursing.createdAt : null;
       const bookingId = nursing.bookingNumber || `HN-${nursing.id.substring(0, 8).toUpperCase()}`;
@@ -573,12 +577,12 @@ export const getTransactionById = async (req: Request, res: Response, next: Next
           payment: {
             transactionReference: `TX-${bookingId}`,
             gatewayReference: isPaid ? `PG_HN_${nursing.id.substring(0, 10).toUpperCase()}` : null,
-            paymentMethod: nursing.paymentMethod || 'Online Payment',
+            paymentMethod: formatPaymentMethodLabel(nursing.paymentMethod, paymentStatus),
             paymentStatus,
             initiatedAt: nursing.createdAt,
             paymentDate,
-            refundStatus: isCancelled ? 'REFUND_PENDING' : 'NOT_APPLICABLE',
-            refundAmount: isCancelled ? grossAmount : 0,
+            refundStatus: isCancelled && !isPayAtHospital && grossAmount > 0 ? 'REFUND_PENDING' : 'NOT_APPLICABLE',
+            refundAmount: isCancelled && !isPayAtHospital ? grossAmount : 0,
             lastUpdatedAt: nursing.updatedAt
           },
           patient: {
@@ -677,7 +681,7 @@ export const getRevenueAnalytics = async (req: Request, res: Response, next: Nex
     });
 
     const labBookings = await prisma.labBooking.findMany({
-      where: { ...dateFilter },
+      where: { payoutEligible: true, status: { not: 'PAYMENT_PENDING' }, ...dateFilter },
       include: {
         hospital: true,
         patient: { select: { id: true, name: true, phone: true } }
@@ -686,7 +690,7 @@ export const getRevenueAnalytics = async (req: Request, res: Response, next: Nex
     });
 
     const nursingBookings = await prisma.homeNursingBooking.findMany({
-      where: { ...dateFilter },
+      where: { payoutEligible: true, status: { not: 'PAYMENT_PENDING' }, ...dateFilter },
       include: {
         hospital: true,
         user: { select: { id: true, name: true, phone: true } }
@@ -878,8 +882,8 @@ export const getRevenueAnalytics = async (req: Request, res: Response, next: Nex
 export const getSettlements = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const opBookings = await prisma.oPBooking.findMany({ where: { isWalkIn: false, payoutEligible: true }, include: { hospital: true }});
-    const labBookings = await prisma.labBooking.findMany({ include: { hospital: true }});
-    const nursingBookings = await prisma.homeNursingBooking.findMany({ include: { hospital: true }});
+    const labBookings = await prisma.labBooking.findMany({ where: { payoutEligible: true, status: { not: 'PAYMENT_PENDING' } }, include: { hospital: true }});
+    const nursingBookings = await prisma.homeNursingBooking.findMany({ where: { payoutEligible: true, status: { not: 'PAYMENT_PENDING' } }, include: { hospital: true }});
     
     let settlementsMap: any = {};
 

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../config/prisma';
 import { sendNotification } from '../notifications/notifications.service';
+import { normalizePaymentMethod } from '../../utils/paymentMode';
 
 export const createWalkInBooking = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -121,6 +122,8 @@ export const createWalkInBooking = async (req: Request, res: Response, next: Nex
     // ZERO platform commission and ZERO platform payouts for Walk-In bookings:
     // Walk-Ins pay directly at hospital counter (cash/UPI)
     const feeAmount = Number(consultationFee ?? fee ?? doctor.consultationFee ?? 0);
+    const paymentMethod = normalizePaymentMethod(req.body.paymentMethod || req.body.paymentMode, 'PAY_AT_HOSPITAL');
+    const paymentStatus = String(req.body.paymentStatus || '').toUpperCase() === 'PENDING' ? 'PENDING' : 'PAID';
 
     const booking = await prisma.oPBooking.create({
       data: {
@@ -142,6 +145,8 @@ export const createWalkInBooking = async (req: Request, res: Response, next: Nex
         appointmentDate: apptDate,
         isWalkIn: true,
         payoutEligible: false,
+        paymentMethod,
+        paymentStatus,
         tokenNumber: nextTokenNum,
         hospitalSharePercentage: 100.0,
         mediqueeCommissionPercentage: 0.0,

@@ -14,6 +14,11 @@ import { labApi } from "@/services/labApi"
 import { AssignNurseModal } from "../components/appointments/AssignNurseModal"
 import { useTranslation } from "react-i18next"
 import { useToast } from "@/context/ToastContext"
+import {
+  collectAtHospitalPayment,
+  getHospitalPaymentInfo,
+  type PaymentCollectionServiceType,
+} from "@/services/paymentCollectionApi"
 
 export function Appointments() {
   const { role } = useAuth();
@@ -90,6 +95,7 @@ export function Appointments() {
     date: string; type: string; doctor: string; status: string; avatar: string;
     isNursing?: boolean; nurseId?: string | null; nurseName?: string | null;
     bookingNumber?: string; serviceName?: string; address?: string;
+    fee?: number; paymentStatus?: string; paymentMethod?: string | null; payoutEligible?: boolean;
     category: 'ops' | 'video' | 'lab' | 'home_sample' | 'home_nursing';
   };
   const [appointmentsList, setAppointmentsList] = useState<Appointment[]>([]);
@@ -131,6 +137,10 @@ export function Appointments() {
           status: b.status || 'WAITING',
           avatar: b.doctor?.avatar || '',
           isNursing: false,
+          fee: b.fee,
+          paymentStatus: b.paymentStatus,
+          paymentMethod: b.paymentMethod,
+          payoutEligible: b.payoutEligible,
           category: isVideo ? 'video' : 'ops',
         };
       });
@@ -155,6 +165,10 @@ export function Appointments() {
           bookingNumber: b.bookingNumber,
           serviceName: b.serviceName,
           address: b.address,
+          fee: b.totalAmount,
+          paymentStatus: b.paymentStatus,
+          paymentMethod: b.paymentMethod,
+          payoutEligible: b.payoutEligible,
           category: 'home_nursing',
         };
       });
@@ -190,6 +204,10 @@ export function Appointments() {
           status: normalizedStatus,
           avatar: '',
           isNursing: false,
+          fee: b.totalAmount,
+          paymentStatus: b.paymentStatus,
+          paymentMethod: b.paymentMethod,
+          payoutEligible: b.payoutEligible,
           category: isHome ? ('home_sample' as const) : ('lab' as const),
           address: b.collectionAddress || undefined,
         };
@@ -775,23 +793,79 @@ export function Appointments() {
                           </div>
 
                           {/* Footer Actions */}
-                          <div className="flex items-center justify-between mt-3 pt-3 border-t border-border/50">
-                            <div className="flex items-center gap-1.5 text-muted text-[12px] font-semibold">
-                              <FileText className="w-3.5 h-3.5" />
-                              <span>
-                                {apt.category === 'home_nursing' 
-                                  ? "Home Nursing Visit" 
-                                  : apt.category === 'home_sample'
-                                    ? "Home Sample Collection"
-                                    : apt.category === 'lab'
-                                      ? "Diagnostic Lab Order"
-                                      : apt.category === 'video'
-                                        ? "Video Consultation"
-                                        : "Hospital Consultation"}
-                              </span>
+                          <div className="flex items-center justify-between mt-3 pt-3 border-t border-border/50 gap-2 flex-wrap">
+                            <div className="flex items-center gap-2 text-muted text-[12px] font-semibold flex-wrap">
+                              <div className="flex items-center gap-1.5">
+                                <FileText className="w-3.5 h-3.5" />
+                                <span>
+                                  {apt.category === 'home_nursing' 
+                                    ? "Home Nursing Visit" 
+                                    : apt.category === 'home_sample'
+                                      ? "Home Sample Collection"
+                                      : apt.category === 'lab'
+                                        ? "Diagnostic Lab Order"
+                                        : apt.category === 'video'
+                                          ? "Video Consultation"
+                                          : "Hospital Consultation"}
+                                </span>
+                              </div>
+                              {(() => {
+                                const pInfo = getHospitalPaymentInfo({
+                                  paymentMethod: apt.paymentMethod,
+                                  paymentStatus: apt.paymentStatus,
+                                  amount: apt.fee,
+                                  status: apt.status,
+                                });
+                                return (
+                                  <span className={cn("px-2 py-0.5 rounded-md text-[10px] font-bold", pInfo.badgeClass)}>
+                                    {pInfo.shortLabel}
+                                    {apt.fee ? ` · ₹${Math.round(apt.fee)}` : ''}
+                                  </span>
+                                );
+                              })()}
                             </div>
                             
                             <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                              {(() => {
+                                const pInfo = getHospitalPaymentInfo({
+                                  paymentMethod: apt.paymentMethod,
+                                  paymentStatus: apt.paymentStatus,
+                                  amount: apt.fee,
+                                  status: apt.status,
+                                });
+                                if (!pInfo.needsCollection) return null;
+                                const serviceTypeMap: Record<Appointment['category'], PaymentCollectionServiceType> = {
+                                  ops: 'OP_BOOKING',
+                                  video: 'VIDEO_CONSULTATION',
+                                  lab: 'LAB_BOOKING',
+                                  home_sample: 'HOME_SAMPLE',
+                                  home_nursing: 'HOME_NURSING',
+                                };
+                                return (
+                                  <button
+                                    onClick={async (e) => {
+                                      e.stopPropagation();
+                                      if (!window.confirm(`Mark ₹${Math.round(apt.fee || 0)} Pay at Hospital payment as collected?`)) return;
+                                      try {
+                                        await collectAtHospitalPayment(serviceTypeMap[apt.category], apt.id);
+                                        setAppointmentsList(prev =>
+                                          prev.map(item =>
+                                            item.id === apt.id ? { ...item, paymentStatus: 'PAID' } : item
+                                          )
+                                        );
+                                        toast('Payment marked as collected at hospital', 'success');
+                                      } catch (err: any) {
+                                        toast(err.message || 'Failed to mark payment collected', 'error');
+                                      }
+                                    }}
+                                    className="flex items-center gap-1 font-bold text-[11px] sm:text-[12px] px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white transition-all shadow-xs active:scale-95 cursor-pointer"
+                                    title="Confirm Cash / UPI payment collected at hospital"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    Mark Paid
+                                  </button>
+                                );
+                              })()}
                               {apt.isNursing ? (
                                 <div className="flex items-center gap-2">
                                   {apt.status !== 'COMPLETED' && apt.status !== 'CANCELLED' && (

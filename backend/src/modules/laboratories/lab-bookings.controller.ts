@@ -10,6 +10,7 @@ import { LabBookingType, LabBookingStatus, Role } from '@prisma/client';
 import { storageService } from '../../services/storage.service';
 import { validateUploadedDocument } from '../../utils/fileSigning';
 import { maskPhoneNumber } from '../../utils/phoneCrypto';
+import { buildInitialBookingFinancials, isPayAtHospitalMethod } from '../../utils/paymentMode';
 
 export const createLabBooking = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -65,19 +66,6 @@ export const createLabBooking = async (req: Request, res: Response, next: NextFu
     }
 
     const paymentMethod = req.body.paymentMethod || req.body.paymentMode;
-    if (
-      (bookingType === 'WALK_IN' || req.body.collectionType === 'LAB_VISIT') &&
-      paymentMethod &&
-      ['COD', 'PAY_AT_LAB', 'PAY_ON_LAB', 'CASH', 'PAY_ON_COLLECTION'].includes(String(paymentMethod).toUpperCase())
-    ) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: 'PAY_AT_LAB_NOT_ALLOWED',
-          message: 'Pay on Lab is not supported for Lab Tests. Please complete online payment.'
-        }
-      });
-    }
 
     if (bookingType === 'HOME_COLLECTION' && (!collectionAddress || !collectionDate || !collectionTimeSlot)) {
       return res.status(400).json({ success: false, error: { code: 'INVALID_REQUEST', message: 'Home collection requires address, date, and slot' } });
@@ -233,12 +221,16 @@ export const createLabBooking = async (req: Request, res: Response, next: NextFu
 
       const hospitalConfig = await tx.hospital.findUnique({ where: { id: hospitalId }, select: { hospitalShare: true } });
       const hospitalSharePct = hospitalConfig?.hospitalShare ?? 80.0;
-      const mediqueeCommissionPct = 100.0 - hospitalSharePct;
-      const hospitalAmt = totalAmount * (hospitalSharePct / 100);
-      const mediqueeAmt = totalAmount * (mediqueeCommissionPct / 100);
-      const initialLabStatus: LabBookingStatus = totalAmount > 0 ? LabBookingStatus.PAYMENT_PENDING : LabBookingStatus.REQUESTED;
+      const financials = buildInitialBookingFinancials({
+        grossAmount: totalAmount,
+        hospitalSharePct,
+        rawPaymentMethod: paymentMethod,
+      });
+      const initialLabStatus: LabBookingStatus = financials.isImmediateConfirm
+        ? LabBookingStatus.REQUESTED
+        : LabBookingStatus.PAYMENT_PENDING;
 
-      // 2. Create the booking (PAYMENT_PENDING until Razorpay verification if totalAmount > 0)
+      // 2. Create the booking (REQUESTED immediately when free or Pay at Hospital, else PAYMENT_PENDING)
       const newBooking = await tx.labBooking.create({
         data: {
           hospitalId,
@@ -247,13 +239,16 @@ export const createLabBooking = async (req: Request, res: Response, next: NextFu
           status: initialLabStatus,
           totalAmount,
           homeCollectionFee: bookingType === 'HOME_COLLECTION' ? totalHomeCollectionFee : 0,
+          paymentStatus: financials.paymentStatus,
+          paymentMethod: financials.paymentMethod,
+          payoutEligible: financials.payoutEligible,
           collectionAddress: collectionAddress || null,
           collectionDate: collectionDate ? new Date(collectionDate) : null,
           collectionTimeSlot: collectionTimeSlot || null,
-          hospitalSharePercentage: hospitalSharePct,
-          mediqueeCommissionPercentage: mediqueeCommissionPct,
-          hospitalAmount: hospitalAmt,
-          mediqueeAmount: mediqueeAmt,
+          hospitalSharePercentage: financials.hospitalSharePercentage,
+          mediqueeCommissionPercentage: financials.mediqueeCommissionPercentage,
+          hospitalAmount: financials.hospitalAmount,
+          mediqueeAmount: financials.mediqueeAmount,
           items: {
             create: validItems
           }
@@ -269,9 +264,9 @@ export const createLabBooking = async (req: Request, res: Response, next: NextFu
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable
     });
 
-    // Only notify & trigger WhatsApp immediately when totalAmount === 0.
-    // Paid lab/home-sample orders dispatch notifications in PaymentsService after payment succeeds.
-    if (booking.totalAmount <= 0) {
+    // Notify & trigger WhatsApp immediately when totalAmount <= 0 or Pay at Hospital.
+    // Online paid orders dispatch notifications in PaymentsService after payment succeeds.
+    if (booking.status !== LabBookingStatus.PAYMENT_PENDING) {
       // Fire notification to hospital (Lab staff & Hospital Admin only)
       await sendNotification({
         hospitalId,
@@ -320,7 +315,9 @@ export const createLabBooking = async (req: Request, res: Response, next: NextFu
       testPrice: (booking.totalAmount || 0) - (booking.homeCollectionFee || 0),
       collectionFee: booking.homeCollectionFee || 0,
       bookingNumber: (booking as any).bookingNumber || booking.id,
-      paymentStatus: (booking as any).paymentStatus || 'PENDING'
+      paymentStatus: (booking as any).paymentStatus || 'PENDING',
+      paymentMethod: (booking as any).paymentMethod || null,
+      payoutEligible: (booking as any).payoutEligible ?? true,
     };
 
     res.status(201).json({ success: true, data: responseData });
@@ -937,7 +934,9 @@ export const formatLabBookingResponse = (booking: any, maskHospitalPhone = false
     amount: booking.totalAmount,
     testPrice: (booking.totalAmount || 0) - (booking.homeCollectionFee || 0),
     collectionFee: booking.homeCollectionFee || 0,
-    paymentStatus: booking.paymentStatus || 'PENDING',
+    paymentStatus: booking.paymentStatus || (booking.status === 'PAYMENT_PENDING' ? 'PENDING' : 'PAID'),
+    paymentMethod: booking.paymentMethod || null,
+    payoutEligible: booking.payoutEligible ?? true,
   };
 };
 
@@ -1080,7 +1079,13 @@ export const cancelLabBooking = async (req: Request, res: Response, next: NextFu
 
     const updated = await prisma.labBooking.update({
       where: { id: id as string },
-      data: { status: 'CANCELLED' }
+      data: {
+        status: 'CANCELLED',
+        paymentStatus:
+          (booking as any).paymentStatus === 'PAID' && !isPayAtHospitalMethod((booking as any).paymentMethod)
+            ? 'PAID'
+            : 'CANCELLED',
+      }
     });
 
     res.json({ success: true, data: updated });

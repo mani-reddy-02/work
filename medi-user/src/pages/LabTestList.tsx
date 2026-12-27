@@ -44,6 +44,8 @@ import { useUIStore } from '../lib/uiStore';
 import PrePaymentReviewsSummary from '../components/PrePaymentReviewsSummary';
 import ProviderReviewsModal from '../components/ProviderReviewsModal';
 import { scrollToTop } from '../utils/scroll';
+import PaymentMethodSelector from '../components/PaymentMethodSelector';
+import { getPaymentDisplayInfo, type CheckoutPaymentMethod } from '../lib/paymentDisplay';
 
 const labBookingStepsData = [
   { id: '01', title: 'Select Test', desc: 'Browse or search diagnostic tests and health packages.', icon: TestTube },
@@ -210,7 +212,7 @@ const LabTestList = () => {
   const slotRequestSeqRef = useRef<number>(0);
 
   // Booking & payment state
-  const [paymentMethod, setPaymentMethod] = useState<'ONLINE'>('ONLINE');
+  const [paymentMethod, setPaymentMethod] = useState<CheckoutPaymentMethod>('ONLINE');
   const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [createdBooking, setCreatedBooking] = useState<LabBookingRecord | null>(null);
@@ -530,6 +532,7 @@ const LabTestList = () => {
         patientGender: patientDetails.gender,
         patientPhone: patientDetails.phone.trim(),
         patientEmail: patientDetails.email?.trim() || undefined,
+        paymentMethod,
       });
 
       if (!res.success || !res.data) {
@@ -547,7 +550,7 @@ const LabTestList = () => {
       const createdBookingData = res.data;
       const testPrice = selectedLab ? selectedLab.numericPrice : (selectedItem?.numericPrice || 0);
 
-      if (testPrice > 0 && createdBookingData?.id) {
+      if (paymentMethod !== 'PAY_AT_HOSPITAL' && testPrice > 0 && createdBookingData?.id) {
         await paymentApi.initiatePayment({
           serviceType: 'LAB_BOOKING',
           bookingId: createdBookingData.id,
@@ -556,7 +559,7 @@ const LabTestList = () => {
           patientEmail: patientDetails.email?.trim() || undefined,
           serviceName: `Lab Diagnostic Visit - ${selectedItem?.name || 'Lab Test'}`,
           onSuccess: () => {
-            setCreatedBooking(createdBookingData);
+            setCreatedBooking({ ...createdBookingData, paymentStatus: 'PAID', paymentMethod: 'ONLINE' });
             setViewState('CONFIRMED');
             setIsSubmittingBooking(false);
           },
@@ -1666,6 +1669,17 @@ const LabTestList = () => {
                 </div>
               )}
 
+              {/* Payment Method Selector */}
+              <div className="mb-5">
+                <PaymentMethodSelector
+                  value={paymentMethod}
+                  onChange={setPaymentMethod}
+                  amount={effectiveTotal}
+                  disabled={isSubmittingBooking}
+                  payAtHospitalDescription="Pay directly via Cash or UPI at the hospital / lab reception when you visit."
+                />
+              </div>
+
               {/* Price Breakdown */}
               <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm mb-5 relative overflow-hidden">
                 <div className="absolute top-0 right-0 w-24 h-24 bg-blue-50 rounded-bl-full -mr-4 -mt-4 opacity-50 pointer-events-none"></div>
@@ -1688,7 +1702,9 @@ const LabTestList = () => {
                   <div className="h-[1px] w-full border-t border-dashed border-slate-200 my-2"></div>
                   <div className="flex justify-between items-end">
                     <div>
-                      <span className="block text-[11px] font-bold text-slate-400 mb-0.5 uppercase tracking-wide">Total Payable</span>
+                      <span className="block text-[11px] font-bold text-slate-400 mb-0.5 uppercase tracking-wide">
+                        {paymentMethod === 'PAY_AT_HOSPITAL' ? 'Payable at Hospital' : 'Total Payable'}
+                      </span>
                     </div>
                     <span className="text-blue-600 font-black text-[20px] tracking-tight">₹{effectiveTotal}</span>
                   </div>
@@ -1704,10 +1720,16 @@ const LabTestList = () => {
                   {isSubmittingBooking ? (
                     <>
                       <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      <span>Creating Real Booking...</span>
+                      <span>Confirming Booking...</span>
                     </>
                   ) : (
-                    <span>Confirm & Pay (₹{effectiveTotal})</span>
+                    <span>
+                      {paymentMethod === 'PAY_AT_HOSPITAL' && effectiveTotal > 0
+                        ? `Confirm Booking (Pay at Hospital ₹${effectiveTotal})`
+                        : effectiveTotal > 0
+                        ? `Confirm & Pay (₹${effectiveTotal})`
+                        : 'Confirm Booking'}
+                    </span>
                   )}
                 </button>
                 <button
@@ -1780,12 +1802,22 @@ const LabTestList = () => {
                     {createdBooking?.collectionAddress || patientDetails.address}
                   </span>
                 </div>
-                <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-                  <span className="font-bold text-slate-400">Payment Status</span>
-                  <span className="bg-blue-50 text-blue-700 px-2.5 py-0.5 rounded-md font-bold">
-                    {createdBooking?.paymentStatus || 'PAID'}
-                  </span>
-                </div>
+                {(() => {
+                  const pInfo = getPaymentDisplayInfo({
+                    paymentMethod: createdBooking?.paymentMethod || paymentMethod,
+                    paymentStatus: createdBooking?.paymentStatus,
+                    amount: createdBooking?.totalAmount ?? effectiveTotal,
+                    status: createdBooking?.status,
+                  });
+                  return (
+                    <div className="flex justify-between items-center pb-2 border-b border-slate-100">
+                      <span className="font-bold text-slate-400">Payment Status</span>
+                      <span className={`px-2.5 py-0.5 rounded-md font-bold ${pInfo.badgeClass}`}>
+                        {pInfo.detailLabel}
+                      </span>
+                    </div>
+                  );
+                })()}
                 <div className="flex justify-between items-center pt-1">
                   <span className="font-bold text-slate-700">Total Amount</span>
                   <span className="text-[16px] font-black text-blue-600">

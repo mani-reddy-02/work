@@ -7,6 +7,7 @@ import {
   handleRazorpayWebhook, 
   getPaymentConfig,
   cancelPendingPayment,
+  collectAtHospitalPayment,
   handlePayuCallback,
   handlePayuWebhook,
   getPaymentStatus
@@ -33,6 +34,7 @@ router.get('/config', getPaymentConfig);
 router.post('/create-order', authenticate, paymentRateLimiter, createPaymentOrder);
 router.post('/verify', authenticate, paymentRateLimiter, verifyPayment);
 router.post('/cancel-pending', authenticate, paymentRateLimiter, cancelPendingPayment);
+router.patch('/collect', authenticate, paymentRateLimiter, collectAtHospitalPayment);
 router.get('/status/:orderId', authenticate, paymentRateLimiter, getPaymentStatus);
 
 // PayU Hosted surl/furl callback & S2S Webhook (reverse SHA-512 hash verified)

@@ -89,6 +89,10 @@ describe('LabTestList Component', () => {
     vi.spyOn(labTestApi, 'getLaboratoriesForTest').mockResolvedValue({ success: true, data: [mockLab as any] });
     vi.spyOn(labTestApi, 'getLaboratoryAvailability').mockResolvedValue({ success: true, data: mockAvailability as any });
     vi.spyOn(labBookingApi, 'createLabBooking').mockResolvedValue({ success: true, data: mockCreatedBooking as any });
+    vi.spyOn(paymentApi, 'cleanupAbandonedPayuCheckout').mockResolvedValue(false);
+    vi.spyOn(paymentApi, 'initiatePayment').mockImplementation(async ({ onSuccess }) => {
+      await onSuccess({});
+    });
   });
 
   test('renders health concerns categories and no top search bar initially', () => {
@@ -165,14 +169,13 @@ describe('LabTestList Component', () => {
     fireEvent.change(nameInput, { target: { value: 'Jane Doe' } });
     fireEvent.change(phoneInput, { target: { value: '9876543210' } });
 
-    // Verify summary & absence of Payment Mode tile
+    // Verify summary & Payment Method selector with Pay at Hospital option
     expect(screen.getAllByText('Apollo Diagnostics Centre').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Total Payable')).toBeInTheDocument();
-    expect(screen.queryByText('Payment Mode')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Pay on Collection/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Pay on Lab/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Pay Online')).toBeInTheDocument();
+    expect(screen.getByText('Pay at Hospital')).toBeInTheDocument();
 
-    // Confirm & Pay
+    // Confirm & Pay Online
     const confirmPayBtn = screen.getByRole('button', { name: /Confirm & Pay/i });
     fireEvent.click(confirmPayBtn);
 
@@ -181,6 +184,55 @@ describe('LabTestList Component', () => {
       expect(screen.getByText('Step 5 of 5: Confirmed')).toBeInTheDocument();
       expect(screen.getByText('Booking Confirmed')).toBeInTheDocument();
       expect(screen.getByText('LB-999')).toBeInTheDocument();
+    });
+  }, 15000);
+
+  test('allows confirming Lab Test with Pay at Hospital without redirecting to online gateway', async () => {
+    vi.spyOn(labBookingApi, 'createLabBooking').mockResolvedValue({
+      success: true,
+      data: {
+        ...mockCreatedBooking,
+        paymentStatus: 'PENDING',
+        paymentMethod: 'PAY_AT_HOSPITAL',
+      } as any,
+    });
+
+    render(<LabTestList />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Complete Blood Count (CBC)')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Complete Blood Count (CBC)'));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Continue to Date & Slot/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Continue to Date & Slot/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('09:00 AM')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('09:00 AM'));
+    fireEvent.click(screen.getByRole('button', { name: /Continue to Review/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Review Your Booking')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByPlaceholderText(/Enter full name/i), { target: { value: 'Jane Doe' } });
+    fireEvent.change(screen.getByPlaceholderText(/10-digit mobile number/i), { target: { value: '9876543210' } });
+
+    fireEvent.click(screen.getByRole('radio', { name: /Pay at Hospital/i }));
+    const confirmBtn = await screen.findByRole('button', { name: /Confirm Booking \(Pay at Hospital/i });
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(labBookingApi.createLabBooking).toHaveBeenCalledWith(
+        expect.objectContaining({ paymentMethod: 'PAY_AT_HOSPITAL' })
+      );
+      expect(paymentApi.initiatePayment).not.toHaveBeenCalled();
+      expect(screen.getByText('Booking Confirmed')).toBeInTheDocument();
+      expect(screen.getByText('Pay at Hospital (Cash / UPI)')).toBeInTheDocument();
     });
   }, 15000);
 

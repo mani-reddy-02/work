@@ -92,6 +92,7 @@ export interface CreateLabBookingPayload {
   patientEmail?: string;
   collectionAddress?: string;
   notes?: string;
+  paymentMethod?: string;
 }
 
 export interface LabBookingRecord {
@@ -112,6 +113,9 @@ export interface LabBookingRecord {
   hospitalId?: string;
   patientName: string;
   patientPhone: string;
+  paymentStatus?: string;
+  paymentMethod?: string | null;
+  payoutEligible?: boolean;
   patientAge?: number;
   patientGender?: string;
   patientEmail?: string;

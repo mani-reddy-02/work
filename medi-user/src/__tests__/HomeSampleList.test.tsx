@@ -172,11 +172,11 @@ describe('HomeSampleList Component', () => {
       target: { value: 'Flat 402, Sunshine Heights, Madhapur, Hyderabad 500081' },
     });
 
-    // Payment Mode / Pay on Collection should be removed (online PayU only)
-    expect(screen.queryByText(/Select Payment Mode/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Pay on Collection/i)).not.toBeInTheDocument();
+    // Payment Method selector present with Pay Online & Pay at Hospital
+    expect(screen.getByText('Pay Online')).toBeInTheDocument();
+    expect(screen.getByText('Pay at Hospital')).toBeInTheDocument();
 
-    // Confirm & Pay
+    // Confirm & Pay Online
     const confirmPayBtn = screen.getByRole('button', { name: /Confirm & Pay/i });
     fireEvent.click(confirmPayBtn);
 
@@ -191,6 +191,59 @@ describe('HomeSampleList Component', () => {
       expect(screen.getByText('Step 5 of 5: Confirmed')).toBeInTheDocument();
       expect(screen.getByText('Booking Confirmed')).toBeInTheDocument();
       expect(screen.getByText('MQ-HSC-100')).toBeInTheDocument();
+    });
+  }, 15000);
+
+  test('allows confirming Home Sample Collection with Pay at Hospital without redirecting to online gateway', async () => {
+    vi.spyOn(homeSampleCollectionApi, 'createBooking').mockResolvedValue({
+      success: true,
+      data: {
+        ...mockHomeCreatedBooking,
+        paymentStatus: 'PENDING',
+        paymentMethod: 'PAY_AT_HOSPITAL',
+      } as any,
+    });
+
+    render(<HomeSampleList />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Thyroid Profile Total (T3, T4, TSH)')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Thyroid Profile Total (T3, T4, TSH)'));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Continue to Date & Slot/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Continue to Date & Slot/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('07:30 AM')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('07:30 AM'));
+    fireEvent.click(screen.getByRole('button', { name: /Continue to Review/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Review Your Booking')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByPlaceholderText(/Enter full name/i), { target: { value: 'John Patient' } });
+    fireEvent.change(screen.getByPlaceholderText(/10-digit mobile number/i), { target: { value: '9876543210' } });
+    fireEvent.click(screen.getByText(/Enter Address|Use Other Address/i));
+    fireEvent.change(screen.getByPlaceholderText(/House\/Flat No\./i), {
+      target: { value: 'Flat 402, Sunshine Heights, Madhapur, Hyderabad 500081' },
+    });
+
+    fireEvent.click(screen.getByRole('radio', { name: /Pay at Hospital/i }));
+    const confirmBtn = await screen.findByRole('button', { name: /Confirm Booking \(Pay at Hospital/i });
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(homeSampleCollectionApi.createBooking).toHaveBeenCalledWith(
+        expect.objectContaining({ paymentMethod: 'PAY_AT_HOSPITAL' })
+      );
+      expect(paymentApi.initiatePayment).not.toHaveBeenCalled();
+      expect(screen.getByText('Booking Confirmed')).toBeInTheDocument();
+      expect(screen.getByText('Pay at Hospital (Cash / UPI)')).toBeInTheDocument();
     });
   }, 15000);
 });

@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "in.mediquee.hospital",
+      "sha256_cert_fingerprints": [
+        "14:90:35:91:38:E6:19:77:7C:83:41:97:09:69:5D:FB:28:33:10:93:28:BD:A2:A1:1C:99:85:42:B4:5E:00:99"
+      ]
+    }
+  }
+]

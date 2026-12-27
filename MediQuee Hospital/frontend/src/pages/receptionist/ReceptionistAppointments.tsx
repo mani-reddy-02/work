@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils"
 import { useNavigate } from "react-router-dom"
 import { receptionistApi } from "@/services/receptionistApi"
 import { ReceptionistNavHeader } from "@/components/layout/ReceptionistNavHeader"
+import { getHospitalPaymentInfo } from "@/services/paymentCollectionApi"
 
 export function ReceptionistAppointments() {
   const [selectedDept, setSelectedDept] = useState('All');
@@ -80,7 +81,10 @@ export function ReceptionistAppointments() {
     department: q.departmentName,
     departmentId: q.departmentId,
     doctor: q.doctorName || 'Not Assigned',
-    status: q.status
+    status: q.status,
+    fee: q.fee,
+    paymentStatus: q.paymentStatus,
+    paymentMethod: q.paymentMethod
   }));
 
   const filteredAppointments = appointmentsList.filter(apt =>
@@ -253,8 +257,23 @@ export function ReceptionistAppointments() {
                       <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-[14px] shrink-0 border border-blue-100">
                         {apt.patientName.charAt(0)}
                       </div>
-                      <div className="flex flex-col">
-                        <span className="text-[15px] font-bold text-[#172033]">{apt.patientName}</span>
+                      <div className="flex flex-col flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[15px] font-bold text-[#172033] truncate">{apt.patientName}</span>
+                          {(() => {
+                            const pInfo = getHospitalPaymentInfo({
+                              paymentMethod: apt.paymentMethod,
+                              paymentStatus: apt.paymentStatus,
+                              amount: apt.fee,
+                              status: apt.status,
+                            });
+                            return (
+                              <span className={cn("px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0", pInfo.badgeClass)}>
+                                {pInfo.shortLabel}
+                              </span>
+                            );
+                          })()}
+                        </div>
                         <div className="flex items-center gap-1.5 mt-0.5 text-[12px] font-medium text-[#667085]">
                           <span>{apt.doctor}</span>
                           <span className="w-1 h-1 rounded-full bg-gray-300"></span>

@@ -39,6 +39,7 @@ import { cn } from '../lib/utils';
 import { getDiseaseIconUrl } from '../utils/diseaseIcons';
 import { getTestIcon } from '../lib/optimizedTestIcons';
 import TranslatableText from '../components/TranslatableText';
+import { getPaymentDisplayInfo } from '../lib/paymentDisplay';
 import {
   getStatusConfig,
   isNursingCompletable,
@@ -709,33 +710,46 @@ const BookingDetails = () => {
               </div>
 
               {/* Payment Card */}
-              <div className="bg-white p-5 rounded-2xl shadow-soft border border-slate-100">
-                <h3 className="font-bold text-slate-800 text-sm border-b border-slate-100 pb-2 mb-3">
-                  Payment Summary
-                </h3>
-                <div className="space-y-2 text-xs">
-                  <div className="flex justify-between text-slate-600">
-                    <span>Test Price</span>
-                    <span className="font-semibold text-slate-800">
-                      ₹{Math.round(labBooking.testPrice || 0)}
-                    </span>
-                  </div>
-                  {labBooking.collectionFee > 0 && (
-                    <div className="flex justify-between text-slate-600">
-                      <span>Home Collection Fee</span>
-                      <span className="font-semibold text-slate-800">
-                        ₹{Math.round(labBooking.collectionFee)}
+              {(() => {
+                const labPaymentInfo = getPaymentDisplayInfo({
+                  paymentMethod: labBooking.paymentMethod,
+                  paymentStatus: labBooking.paymentStatus,
+                  amount: labBooking.totalAmount,
+                  status: labBooking.status,
+                });
+                return (
+                  <div className="bg-white p-5 rounded-2xl shadow-soft border border-slate-100">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-3">
+                      <h3 className="font-bold text-slate-800 text-sm">Payment Summary</h3>
+                      <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${labPaymentInfo.badgeClass}`}>
+                        {labPaymentInfo.shortLabel}
                       </span>
                     </div>
-                  )}
-                  <div className="border-t border-slate-100 pt-2 flex justify-between text-sm font-bold text-slate-900">
-                    <span>Total Amount Paid</span>
-                    <span className="text-primary text-base font-black">
-                      {labBooking.amount || `₹${Math.round(labBooking.totalAmount || 0)}`}
-                    </span>
+                    <div className="space-y-2 text-xs">
+                      <div className="flex justify-between text-slate-600">
+                        <span>Test Price</span>
+                        <span className="font-semibold text-slate-800">
+                          ₹{Math.round(labBooking.testPrice || 0)}
+                        </span>
+                      </div>
+                      {labBooking.collectionFee > 0 && (
+                        <div className="flex justify-between text-slate-600">
+                          <span>Home Collection Fee</span>
+                          <span className="font-semibold text-slate-800">
+                            ₹{Math.round(labBooking.collectionFee)}
+                          </span>
+                        </div>
+                      )}
+                      <div className="border-t border-slate-100 pt-2 flex justify-between text-sm font-bold text-slate-900">
+                        <span>{labPaymentInfo.amountLabel}</span>
+                        <span className="text-primary text-base font-black">
+                          {labBooking.amount || `₹${Math.round(labBooking.totalAmount || 0)}`}
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
+                );
+              })()}
 
               <div className="pt-2 pb-4 space-y-3">
                 {labBooking.reportUrl && (
@@ -1054,20 +1068,30 @@ const BookingDetails = () => {
               </div>
 
               {/* Payment Summary */}
-              <div className="bg-white p-5 rounded-2xl shadow-soft border border-slate-100">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                  <span className="text-xs font-semibold text-slate-700">Payment Status</span>
-                  <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100">
-                    {nursingBooking.paymentStatus || 'PAID'}
-                  </span>
-                </div>
-                <div className="pt-3 flex justify-between items-center text-sm font-bold text-slate-900">
-                  <span>Total Amount Paid</span>
-                  <span className="text-teal-700 text-lg font-black">
-                    {nursingBooking.amount || `₹${Math.round(nursingBooking.totalAmount || 0)}`}
-                  </span>
-                </div>
-              </div>
+              {(() => {
+                const nursingPaymentInfo = getPaymentDisplayInfo({
+                  paymentMethod: nursingBooking.paymentMethod,
+                  paymentStatus: nursingBooking.paymentStatus,
+                  amount: nursingBooking.totalAmount,
+                  status: nursingBooking.status,
+                });
+                return (
+                  <div className="bg-white p-5 rounded-2xl shadow-soft border border-slate-100">
+                    <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                      <span className="text-xs font-semibold text-slate-700">Payment Status</span>
+                      <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${nursingPaymentInfo.badgeClass}`}>
+                        {nursingPaymentInfo.detailLabel}
+                      </span>
+                    </div>
+                    <div className="pt-3 flex justify-between items-center text-sm font-bold text-slate-900">
+                      <span>{nursingPaymentInfo.amountLabel}</span>
+                      <span className="text-teal-700 text-lg font-black">
+                        {nursingBooking.amount || `₹${Math.round(nursingBooking.totalAmount || 0)}`}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Actions */}
               <div className="pt-2 pb-6 space-y-3">
@@ -1104,7 +1128,13 @@ const BookingDetails = () => {
                         const res = await homeNursingApi.cancelBooking(nursingBooking.id);
                         if (res.success) {
                           setNursingBooking((prev) =>
-                            prev ? { ...prev, status: 'CANCELLED', paymentStatus: 'REFUNDED' } : null
+                            prev
+                              ? {
+                                  ...prev,
+                                  status: 'CANCELLED',
+                                  paymentStatus: res.data?.paymentStatus || 'CANCELLED',
+                                }
+                              : null
                           );
                           setToastMessage({ message: 'Booking cancelled successfully.', type: 'success' });
                           setTimeout(() => setToastMessage(null), 3000);
@@ -1562,24 +1592,34 @@ const BookingDetails = () => {
               )}
 
               {/* 5. CONSULTATION FEE & INVOICE */}
-              <div className="bg-white rounded-3xl p-5 shadow-soft border border-slate-100 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                    <IndianRupee className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
-                      Consultation Fee
+              {(() => {
+                const opPaymentInfo = getPaymentDisplayInfo({
+                  paymentMethod: appointment.paymentMethod,
+                  paymentStatus: appointment.paymentStatus,
+                  amount: appointment.fee,
+                  status: appointment.status,
+                });
+                return (
+                  <div className="bg-white rounded-3xl p-5 shadow-soft border border-slate-100 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                        <IndianRupee className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
+                          {opPaymentInfo.amountLabel}
+                        </span>
+                        <span className="text-lg font-black text-slate-900">
+                          ₹{appointment.fee !== undefined ? appointment.fee : 500}
+                        </span>
+                      </div>
+                    </div>
+                    <span className={`px-3 py-1 rounded-full text-[11px] font-bold ${opPaymentInfo.badgeClass}`}>
+                      {opPaymentInfo.shortLabel}
                     </span>
-                    <span className="text-lg font-black text-slate-900">
-                      ₹{appointment.fee !== undefined ? appointment.fee : 500}
-                    </span>
                   </div>
-                </div>
-                <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100">
-                  Paid Online ✓
-                </span>
-              </div>
+                );
+              })()}
 
               {/* 6. OFFICIAL E-PRESCRIPTION (Only if prescribed) */}
               {appointment.prescription && (

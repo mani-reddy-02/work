@@ -32,6 +32,9 @@ export interface NurseVisit {
   rawStatus: 'CONFIRMED' | 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
   duration: string;
   totalAmount: number;
+  paymentStatus?: string;
+  paymentMethod?: string | null;
+  payoutEligible?: boolean;
   distance: string;
 }
 
@@ -68,6 +71,8 @@ export interface HospitalNursingBooking {
   city?: string | null;
   status: string;
   paymentStatus: string;
+  paymentMethod?: string | null;
+  payoutEligible?: boolean;
   totalAmount: number;
   nurseId?: string | null;
   nurse?: {

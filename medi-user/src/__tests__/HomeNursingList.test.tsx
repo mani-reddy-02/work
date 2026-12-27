@@ -120,12 +120,11 @@ describe('HomeNursingList Component', () => {
     expect(await screen.findByText('Review Your Booking')).toBeInTheDocument();
     expect(screen.getByText(/Tirupati - 517501/)).toBeInTheDocument();
 
-    // Proceed directly to PayU without Complete Payment intermediate screen
-    const payuBtn = screen.getByRole('button', { name: /Proceed to PayU Payment/i });
+    // Proceed directly to Online Payment without intermediate payment screen
+    const payuBtn = screen.getByRole('button', { name: /Confirm & Pay Online/i });
     fireEvent.click(payuBtn);
 
     expect(screen.queryByText('Complete Payment')).not.toBeInTheDocument();
-    expect(screen.queryByText('Select Payment Method')).not.toBeInTheDocument();
     expect(screen.queryByText('Booking Confirmed')).not.toBeInTheDocument();
 
     await waitFor(() => {
@@ -135,6 +134,54 @@ describe('HomeNursingList Component', () => {
           bookingId: 'booking-1',
         })
       );
+    });
+  });
+
+  test('allows booking Home Nursing with Pay at Hospital without redirecting to online gateway', async () => {
+    const createSpy = vi.spyOn(homeNursingApi, 'createBooking').mockResolvedValue({
+      success: true,
+      data: {
+        id: 'booking-pah-1',
+        bookingNumber: 'MQ-HN-PAH1',
+        status: 'CONFIRMED',
+        paymentStatus: 'PENDING',
+        paymentMethod: 'PAY_AT_HOSPITAL',
+        totalAmount: 1200,
+      } as any,
+    });
+    const payuSpy = vi.spyOn(paymentApi, 'initiatePayment').mockResolvedValue(undefined as any);
+
+    render(<HomeNursingList />);
+
+    const serviceButtons = await screen.findAllByText('Select Service');
+    fireEvent.click(serviceButtons[0]);
+
+    await waitFor(() => {
+      expect(screen.getByText('Select Hospital / Nurse')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getAllByText('Select')[0]);
+
+    fireEvent.change(screen.getByPlaceholderText('Enter patient name'), { target: { value: 'John Doe' } });
+    fireEvent.change(screen.getByPlaceholderText('Enter phone number'), { target: { value: '9876543210' } });
+    fireEvent.change(screen.getByPlaceholderText('Enter full address'), { target: { value: 'Road No 10, Banjara Hills' } });
+
+    const submitBtn = screen.getByText('Proceed to Summary');
+    const form = submitBtn.closest('form');
+    if (form) fireEvent.submit(form);
+    else fireEvent.click(submitBtn);
+
+    expect(await screen.findByText('Review Your Booking')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: /Pay at Hospital/i }));
+
+    const confirmBtn = await screen.findByRole('button', { name: /Confirm Booking \(Pay at Hospital/i });
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ paymentMethod: 'PAY_AT_HOSPITAL' }));
+      expect(payuSpy).not.toHaveBeenCalled();
+      expect(screen.getByText('Booking Confirmed')).toBeInTheDocument();
+      expect(screen.getByText('Pay at Hospital (Cash / UPI)')).toBeInTheDocument();
     });
   });
 
@@ -165,7 +212,7 @@ describe('HomeNursingList Component', () => {
     if (form) fireEvent.submit(form);
     else fireEvent.click(submitBtn);
 
-    const payuBtn = await screen.findByRole('button', { name: /Proceed to PayU Payment/i });
+    const payuBtn = await screen.findByRole('button', { name: /Confirm & Pay Online/i });
     fireEvent.click(payuBtn);
 
     await waitFor(() => {

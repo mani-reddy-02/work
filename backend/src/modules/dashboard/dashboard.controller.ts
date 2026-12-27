@@ -663,7 +663,8 @@ export const getHospitalRevenueAnalytics = async (req: Request, res: Response, n
       prisma.labBooking.findMany({
         where: {
           hospitalId,
-          status: { not: 'CANCELLED' },
+          status: { notIn: ['CANCELLED', 'PAYMENT_PENDING'] },
+          payoutEligible: true,
           OR: [
             { createdAt: { gte: startDate, lte: endDate } },
             { collectionDate: { gte: startDate, lte: endDate } }
@@ -686,7 +687,8 @@ export const getHospitalRevenueAnalytics = async (req: Request, res: Response, n
       prisma.homeNursingBooking.findMany({
         where: {
           hospitalId,
-          status: { not: 'CANCELLED' },
+          status: { notIn: ['CANCELLED', 'PAYMENT_PENDING'] },
+          payoutEligible: true,
           serviceDate: { gte: startDate, lte: endDate }
         },
         select: {
@@ -1001,19 +1003,19 @@ export const getHospitalRevenueAnalytics = async (req: Request, res: Response, n
         _sum: { fee: true }
       }).catch(() => ({ _sum: { fee: 0 } })),
       prisma.homeNursingBooking.aggregate({
-        where: { hospitalId, status: { not: 'CANCELLED' }, serviceDate: { gte: thisMonthStart, lte: thisMonthEnd } },
+        where: { hospitalId, status: { notIn: ['CANCELLED', 'PAYMENT_PENDING'] }, payoutEligible: true, serviceDate: { gte: thisMonthStart, lte: thisMonthEnd } },
         _sum: { totalAmount: true }
       }).catch(() => ({ _sum: { totalAmount: 0 } })),
       prisma.homeNursingBooking.aggregate({
-        where: { hospitalId, status: { not: 'CANCELLED' }, serviceDate: { gte: lastMonthStart, lte: lastMonthEnd } },
+        where: { hospitalId, status: { notIn: ['CANCELLED', 'PAYMENT_PENDING'] }, payoutEligible: true, serviceDate: { gte: lastMonthStart, lte: lastMonthEnd } },
         _sum: { totalAmount: true }
       }).catch(() => ({ _sum: { totalAmount: 0 } })),
       prisma.labBooking.aggregate({
-        where: { hospitalId, status: { not: 'CANCELLED' }, createdAt: { gte: thisMonthStart, lte: thisMonthEnd } },
+        where: { hospitalId, status: { notIn: ['CANCELLED', 'PAYMENT_PENDING'] }, payoutEligible: true, createdAt: { gte: thisMonthStart, lte: thisMonthEnd } },
         _sum: { totalAmount: true }
       }).catch(() => ({ _sum: { totalAmount: 0 } })),
       prisma.labBooking.aggregate({
-        where: { hospitalId, status: { not: 'CANCELLED' }, createdAt: { gte: lastMonthStart, lte: lastMonthEnd } },
+        where: { hospitalId, status: { notIn: ['CANCELLED', 'PAYMENT_PENDING'] }, payoutEligible: true, createdAt: { gte: lastMonthStart, lte: lastMonthEnd } },
         _sum: { totalAmount: true }
       }).catch(() => ({ _sum: { totalAmount: 0 } }))
     ]);

@@ -4,6 +4,7 @@ import { Prisma, Role, BookingStatus } from '@prisma/client';
 import { sendNotification } from '../notifications/notifications.service';
 import { checkAndExpireDoctorOverrides } from '../doctors/doctor-override.service';
 import { maskPhoneNumber, maskTrailingPhoneNumber } from '../../utils/phoneCrypto';
+import { buildInitialBookingFinancials, isPayAtHospitalMethod } from '../../utils/paymentMode';
 
 export const createAppointment = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -23,7 +24,9 @@ export const createAppointment = async (req: Request, res: Response, next: NextF
       patientGender,
       reason,
       opType,
-      fee
+      fee,
+      paymentMethod,
+      paymentMode
     } = req.body;
 
     const requestedSlot = (timeSlot || slotTime || '').trim();
@@ -334,16 +337,18 @@ export const createAppointment = async (req: Request, res: Response, next: NextF
 
       const hospitalConfig = await tx.hospital.findUnique({ where: { id: hospitalId }, select: { hospitalShare: true } });
       const hospitalSharePct = hospitalConfig?.hospitalShare ?? 80.0;
-      const mediqueeCommissionPct = 100.0 - hospitalSharePct;
       const rawDoctorFee = doctor.consultationFee !== null && doctor.consultationFee !== undefined
         ? Number(doctor.consultationFee)
         : 500;
       const feeAmount = !isNaN(rawDoctorFee) && rawDoctorFee >= 0 ? rawDoctorFee : 500;
-      const hospitalAmt = feeAmount * (hospitalSharePct / 100);
-      const mediqueeAmt = feeAmount * (mediqueeCommissionPct / 100);
-      const initialStatus = feeAmount > 0 ? 'PENDING' : 'WAITING';
+      const financials = buildInitialBookingFinancials({
+        grossAmount: feeAmount,
+        hospitalSharePct,
+        rawPaymentMethod: paymentMethod || paymentMode,
+      });
+      const initialStatus = financials.isImmediateConfirm ? 'WAITING' : 'PENDING';
 
-      // 9. Create appointment (kept as PENDING until Razorpay payment completes if fee > 0)
+      // 9. Create appointment (WAITING immediately when free or Pay at Hospital, else PENDING until online payment)
       const newBooking = await tx.oPBooking.create({
         data: {
           hospitalId,
@@ -362,10 +367,13 @@ export const createAppointment = async (req: Request, res: Response, next: NextF
           status: initialStatus,
           appointmentDate,
           fee: feeAmount,
-          hospitalSharePercentage: hospitalSharePct,
-          mediqueeCommissionPercentage: mediqueeCommissionPct,
-          hospitalAmount: hospitalAmt,
-          mediqueeAmount: mediqueeAmt
+          payoutEligible: financials.payoutEligible,
+          paymentStatus: financials.paymentStatus,
+          paymentMethod: financials.paymentMethod,
+          hospitalSharePercentage: financials.hospitalSharePercentage,
+          mediqueeCommissionPercentage: financials.mediqueeCommissionPercentage,
+          hospitalAmount: financials.hospitalAmount,
+          mediqueeAmount: financials.mediqueeAmount
         },
         include: {
           hospital: {
@@ -383,19 +391,38 @@ export const createAppointment = async (req: Request, res: Response, next: NextF
         }
       });
 
+      const isVideoBooking = (newBooking.opType || '').toLowerCase().includes('video');
+      if (financials.isImmediateConfirm && isVideoBooking) {
+        await tx.videoConsultation.upsert({
+          where: { bookingId: newBooking.id },
+          create: {
+            bookingId: newBooking.id,
+            roomName: `room-${newBooking.id}`,
+            status: 'SCHEDULED',
+            scheduledDate: newBooking.appointmentDate
+          },
+          update: {
+            status: 'SCHEDULED'
+          }
+        });
+      }
+
       return newBooking;
     }, {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable
     });
 
-    // Only notify hospital, patient & trigger WhatsApp immediately when fee is 0.
-    // Paid bookings dispatch confirmations via PaymentsService after payment verification.
-    if (result.fee <= 0) {
+    const isImmediatelyConfirmed = result.status !== 'PENDING';
+
+    // Notify hospital, patient & trigger WhatsApp immediately when fee <= 0 or Pay at Hospital.
+    // Online paid bookings dispatch confirmations via PaymentsService after payment verification.
+    if (isImmediatelyConfirmed) {
+      const isVideo = result.opType?.toLowerCase().includes('video');
       // Broadcast real-time notification to hospital reception & assigned doctor
       sendNotification({
         hospitalId: result.hospitalId,
         userId: result.doctorId,
-        title: 'New OP Appointment',
+        title: isVideo ? 'New Video Consultation' : 'New OP Appointment',
         message: `Patient ${result.patientName} booked with Dr. ${result.doctor.name} (${result.department.name}) at ${result.timeSlot}`,
         type: 'appointment',
         metadata: {
@@ -412,7 +439,6 @@ export const createAppointment = async (req: Request, res: Response, next: NextF
 
       // Send notification to the patient
       const displayDate = new Date(result.appointmentDate).toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
-      const isVideo = result.opType?.toLowerCase().includes('video');
       sendNotification({
         hospitalId: null, // Patient notification
         userId: result.patientId,
@@ -454,6 +480,9 @@ export const createAppointment = async (req: Request, res: Response, next: NextF
         status: result.status,
         opType: result.opType,
         fee: result.fee,
+        paymentStatus: result.paymentStatus,
+        paymentMethod: result.paymentMethod,
+        payoutEligible: result.payoutEligible,
         reason: result.reason,
         createdAt: result.createdAt
       }
@@ -791,6 +820,8 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
               totalAmount: labBooking.totalAmount,
               homeCollectionFee: labBooking.homeCollectionFee,
               paymentStatus: (labBooking as any).paymentStatus || (labBooking.status === 'PAYMENT_PENDING' ? 'PENDING' : 'PAID'),
+              paymentMethod: (labBooking as any).paymentMethod || null,
+              payoutEligible: (labBooking as any).payoutEligible ?? true,
               completedAt: labBooking.completedAt,
               items: (labBooking.items || []).map((item: any) => ({
                 id: item.id,
@@ -943,6 +974,8 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
                 : null,
               totalAmount: nursingBooking.totalAmount,
               paymentStatus: nursingBooking.paymentStatus,
+              paymentMethod: nursingBooking.paymentMethod,
+              payoutEligible: nursingBooking.payoutEligible,
               status: nursingBooking.status
             }
           }
@@ -1115,6 +1148,9 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
         activeInConsultation,
         opType: booking.opType,
         fee: booking.fee,
+        paymentStatus: booking.paymentStatus,
+        paymentMethod: booking.paymentMethod,
+        payoutEligible: booking.payoutEligible,
         reason: booking.reason,
         createdAt: booking.createdAt,
         prescription: booking.prescription || null,
@@ -1426,6 +1462,9 @@ export const getMyAppointments = async (req: Request, res: Response, next: NextF
         status: b.status,
         opType: b.opType,
         fee: b.fee,
+        paymentStatus: b.paymentStatus,
+        paymentMethod: b.paymentMethod,
+        payoutEligible: b.payoutEligible,
         reason: b.reason,
         createdAt: b.createdAt
       }))
@@ -1467,6 +1506,7 @@ export const cancelAppointment = async (req: Request, res: Response, next: NextF
       where: { id },
       data: {
         status: 'CANCELLED',
+        paymentStatus: booking.paymentStatus === 'PAID' && !isPayAtHospitalMethod(booking.paymentMethod) ? 'PAID' : 'CANCELLED',
         reason: reason || booking.reason || 'Cancelled by user',
       },
       include: {

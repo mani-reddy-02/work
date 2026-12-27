@@ -3,6 +3,7 @@ import { expect, test, describe, vi, beforeEach } from 'vitest';
 import DepartmentBooking from '../pages/DepartmentBooking';
 import { departmentApi } from '../lib/hospitalApi';
 import { opAppointmentApi } from '../lib/opAppointmentApi';
+import { paymentApi } from '../services/paymentService';
 import React from 'react';
 
 vi.mock('../lib/hospitalApi', () => ({
@@ -64,6 +65,10 @@ const mockDoctors = [
 describe('DepartmentBooking Component', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(paymentApi, 'cleanupAbandonedPayuCheckout').mockResolvedValue(false);
+    vi.spyOn(paymentApi, 'initiatePayment').mockImplementation(async ({ onSuccess }) => {
+      await onSuccess({});
+    });
     (departmentApi.getDepartments as any).mockResolvedValue({
       success: true,
       data: mockDepartments
@@ -173,14 +178,21 @@ describe('DepartmentBooking Component', () => {
     await waitFor(() => {
       expect(screen.getByText('Appointment Review & Summary')).toBeInTheDocument();
       expect(screen.getByText('09:30 AM')).toBeInTheDocument();
-      expect(screen.getByText('Confirm & Schedule Appointment')).toBeInTheDocument();
+      expect(screen.getByText('Pay at Hospital')).toBeInTheDocument();
+      expect(screen.getByText(/Confirm & Pay Online/i)).toBeInTheDocument();
     });
 
-    // Click Confirm & Schedule
-    fireEvent.click(screen.getByText('Confirm & Schedule Appointment'));
+    // Click Pay at Hospital option and confirm booking without online gateway redirect
+    fireEvent.click(screen.getByRole('radio', { name: /Pay at Hospital/i }));
+    const confirmPayAtHospitalBtn = await screen.findByRole('button', { name: /Confirm Appointment \(Pay at Hospital/i });
+    fireEvent.click(confirmPayAtHospitalBtn);
 
     // 6. Confirmation Screen
     await waitFor(() => {
+      expect(opAppointmentApi.createOpAppointment).toHaveBeenCalledWith(
+        expect.objectContaining({ paymentMethod: 'PAY_AT_HOSPITAL' })
+      );
+      expect(paymentApi.initiatePayment).not.toHaveBeenCalled();
       expect(screen.getByText('Booking Scheduled Successfully!')).toBeInTheDocument();
       expect(screen.getByText('OP-12345')).toBeInTheDocument();
       expect(screen.getByText('Token #5')).toBeInTheDocument();

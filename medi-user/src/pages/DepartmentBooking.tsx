@@ -32,6 +32,8 @@ import { paymentApi } from '../services/paymentService';
 import { maskPhoneNumber } from '../lib/phoneMask';
 import { startMaskedHospitalCall } from '../lib/callApi';
 import TranslatableText from '../components/TranslatableText';
+import PaymentMethodSelector from '../components/PaymentMethodSelector';
+import { getPaymentDisplayInfo, type CheckoutPaymentMethod } from '../lib/paymentDisplay';
 
 
 
@@ -230,6 +232,8 @@ const DepartmentBooking: React.FC = () => {
   const [patientAddress, setPatientAddress] = useState<string>('');
 
   const [chiefComplaint, setChiefComplaint] = useState<string>('');
+
+  const [paymentMethod, setPaymentMethod] = useState<CheckoutPaymentMethod>('ONLINE');
 
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -790,7 +794,9 @@ const DepartmentBooking: React.FC = () => {
 
         opType: consultationType === 'VIDEO' ? 'Video Consultation' : 'Normal',
 
-        fee: feeAmount
+        fee: feeAmount,
+
+        paymentMethod,
 
       };
 
@@ -799,22 +805,37 @@ const DepartmentBooking: React.FC = () => {
       const res = await opAppointmentApi.createOpAppointment(payload);
 
       if (res.success && res.data) {
-        const createdBooking = res.data;
-        const bookingId = createdBooking.id || createdBooking.appointmentId;
-        const effectiveFee = Number(feeAmount) || 0;
 
-        if (effectiveFee > 0 && bookingId) {
+        const createdBooking = res.data;
+
+        const bookingId = createdBooking.id || createdBooking.appointmentId;
+
+        const effectiveFee = Number(createdBooking?.fee ?? feeAmount) || 0;
+
+        if (paymentMethod !== 'PAY_AT_HOSPITAL' && effectiveFee > 0 && bookingId) {
+
           await paymentApi.initiatePayment({
+
             serviceType: consultationType === 'VIDEO' ? 'VIDEO_CONSULTATION' : 'OP_BOOKING',
+
             bookingId: bookingId,
+
             patientName: patientName.trim(),
+
             patientPhone: patientPhone.trim(),
+
             patientEmail: user?.email,
+
             serviceName: `${consultationType === 'VIDEO' ? 'Video Consultation' : 'OP Appointment'} - ${selectedDoctor?.name || selectedDepartment?.name || 'Doctor'}`,
+
             onSuccess: () => {
-              setBookingConfirmation(createdBooking);
+
+              setBookingConfirmation({ ...createdBooking, paymentStatus: 'PAID', paymentMethod: 'ONLINE' });
+
               setCurrentStep('CONFIRMATION');
+
               setIsSubmitting(false);
+
             },
             onFailure: (errMsg) => {
               setSubmissionError(`Payment not completed: ${errMsg}. You can retry or complete the payment.`);
@@ -2767,6 +2788,19 @@ const DepartmentBooking: React.FC = () => {
 
 
 
+          {/* Payment Method Selector */}
+          <PaymentMethodSelector
+            value={paymentMethod}
+            onChange={setPaymentMethod}
+            amount={feeAmount}
+            disabled={isSubmitting}
+            payAtHospitalDescription={
+              consultationType === 'VIDEO'
+                ? 'Pay directly via Cash or UPI at the hospital counter before or during your consultation.'
+                : 'Pay directly via Cash or UPI at the hospital counter when you arrive.'
+            }
+          />
+
           {/* Payment & Fee Breakdown */}
 
           <div className="p-4 rounded-xl border border-slate-200 bg-white">
@@ -2797,7 +2831,7 @@ const DepartmentBooking: React.FC = () => {
 
               <div className="pt-2 border-t border-slate-200 flex justify-between text-sm font-bold text-slate-900">
 
-                <span>Total Amount Payable</span>
+                <span>{paymentMethod === 'PAY_AT_HOSPITAL' && feeAmount > 0 ? 'Payable at Hospital' : 'Total Amount Payable'}</span>
 
                 <span className="text-blue-600">{feeAmount > 0 ? `₹${feeAmount}` : '₹0'}</span>
 
@@ -2865,7 +2899,13 @@ const DepartmentBooking: React.FC = () => {
 
                   <ShieldCheck className="w-4 h-4" />
 
-                  <span>Confirm & Schedule Appointment</span>
+                  <span>
+                    {paymentMethod === 'PAY_AT_HOSPITAL' && feeAmount > 0
+                      ? `Confirm Appointment (Pay at Hospital ₹${feeAmount})`
+                      : feeAmount > 0
+                      ? `Confirm & Pay Online (₹${feeAmount})`
+                      : 'Confirm & Schedule Appointment'}
+                  </span>
 
                 </>
 
@@ -2975,13 +3015,30 @@ const DepartmentBooking: React.FC = () => {
 
             </div>
 
-            <div className="flex justify-between">
+            <div className="flex justify-between pb-2 border-b border-slate-200">
 
               <span className="text-slate-500">Patient:</span>
 
               <span className="font-semibold text-slate-800">{patientName}</span>
 
             </div>
+
+            {(() => {
+              const pInfo = getPaymentDisplayInfo({
+                paymentMethod: bookingConfirmation?.paymentMethod || paymentMethod,
+                paymentStatus: bookingConfirmation?.paymentStatus,
+                amount: bookingConfirmation?.fee ?? feeAmount,
+                status: bookingConfirmation?.status,
+              });
+              return (
+                <div className="flex justify-between items-center pt-1">
+                  <span className="text-slate-500">Payment:</span>
+                  <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${pInfo.badgeClass}`}>
+                    {pInfo.detailLabel}
+                  </span>
+                </div>
+              );
+            })()}
 
           </div>
 

@@ -1,0 +1,25 @@
+# MediQuee Hospital & Lab Partner Portal (`https://hospital.mediquee.in`)
+
+> **MediQuee Hospital** is the partner operations and clinical management portal for hospitals, clinics, diagnostic laboratories, specialist doctors, nurses, and receptionists on the **MediQuee** healthcare network (`https://mediquee.in`), operated by **Xenmark Services Private Limited**.
+
+## Public Partner Pages
+- [Partner Sign In](https://hospital.mediquee.in/login): Role-based sign-in for Hospital Admin, Doctor, Nurse, Receptionist, and Diagnostic Lab Admin.
+- [Hospital & Lab Onboarding Registration](https://hospital.mediquee.in/register): Step-by-step partner onboarding for multi-specialty hospitals, clinics, and diagnostic laboratories in India.
+- [Partner Terms of Service](https://hospital.mediquee.in/terms-of-service): Facility verification, clinical accountability, financial settlements, and statutory compliance terms.
+- [Partner Privacy Policy](https://hospital.mediquee.in/privacy-policy): Role-based confidentiality, DPDPA 2023 safeguards, and NMC Telemedicine Practice Guidelines (2020) alignment.
+
+## Partner Portal Capabilities
+- **Hospital Admin**: Manage departments, doctor rosters, lab test offerings, home nursing packages, verification credentials (Clinical Establishment, NABH/NABL), OP/online settlements, and counter (`Pay at Hospital`) fee collection.
+- **Doctors**: Manage daily OP consultation queues, WebRTC HD video telemedicine sessions, vital baselines, and digitally signed e-prescriptions.
+- **Receptionists**: Walk-in patient token check-in, live OP queue orchestration, appointment coordination, and nurse shift assignment.
+- **Nurses**: Scheduled home nursing visits, arrival tracking, patient notes, masked patient communication, and collection status updates.
+- **Diagnostic Laboratories**: Walk-in lab test orders, home sample collection phlebotomist dispatch, report uploads, and catalog/slot management.
+
+## Official Organization & Contact Details
+- **Portal URL**: https://hospital.mediquee.in
+- **Patient Platform**: https://mediquee.in
+- **Legal Entity**: Xenmark Services Private Limited (MediQuee Healthcare Solutions Pvt. Ltd.)
+- **Office Address**: MS Nagar, Yemmiganur, Kurnool - 518360, Andhra Pradesh, India
+- **Support Email**: mediqueetech@gmail.com
+- **Support Helpline**: +91-8331045500
+- **Full Patient & Network Overview**: https://mediquee.in/llms.txt

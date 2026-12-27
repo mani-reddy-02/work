@@ -249,3 +249,52 @@ export const cancelPendingPayment = async (req: Request, res: Response, next: Ne
     next(err);
   }
 };
+
+export const collectAtHospitalPayment = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user?.id) {
+      return res.status(401).json({
+        success: false,
+        error: { message: 'Authentication required' }
+      });
+    }
+
+    const { serviceType, bookingId } = req.body;
+    const validTypes: ServiceType[] = [
+      'OP_BOOKING',
+      'VIDEO_CONSULTATION',
+      'LAB_BOOKING',
+      'HOME_SAMPLE',
+      'HOME_NURSING',
+    ];
+
+    if (!serviceType || !bookingId || !validTypes.includes(serviceType)) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Valid serviceType and bookingId are required.' }
+      });
+    }
+
+    const result = await PaymentsService.markPayAtHospitalCollected({
+      serviceType,
+      bookingId,
+      actor: {
+        id: req.user.id,
+        role: req.user.role,
+        hospitalId: req.user.hospitalId,
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Pay at Hospital payment marked as collected.',
+      data: result,
+    });
+  } catch (err: any) {
+    const status = err.statusCode || 400;
+    return res.status(status).json({
+      success: false,
+      error: { message: err.message || 'Unable to collect payment' }
+    });
+  }
+};

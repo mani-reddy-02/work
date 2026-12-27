@@ -27,6 +27,9 @@ export interface QueueEntry {
   opType?: string;
   reason?: string;
   fee?: number;
+  paymentStatus?: string;
+  paymentMethod?: string | null;
+  payoutEligible?: boolean;
 }
 
 export interface Patient {
@@ -231,7 +234,10 @@ export const receptionistApi = {
           opType: b.opType || (b.isWalkIn ? 'OP Walk-In' : 'OP Consultation'),
           reason: b.reason || b.condition?.name,
           status: b.status as QueueStatus,
-          fee: b.fee
+          fee: b.fee,
+          paymentStatus: b.paymentStatus,
+          paymentMethod: b.paymentMethod,
+          payoutEligible: b.payoutEligible
         };
       });
   },
@@ -277,7 +283,10 @@ export const receptionistApi = {
       opType: b.opType || (b.isWalkIn ? 'OP Walk-In' : 'OP Consultation'),
       reason: b.reason || b.condition?.name,
       status: b.status as QueueStatus,
-      fee: b.fee
+      fee: b.fee,
+      paymentStatus: b.paymentStatus,
+      paymentMethod: b.paymentMethod,
+      payoutEligible: b.payoutEligible
     };
   },
 

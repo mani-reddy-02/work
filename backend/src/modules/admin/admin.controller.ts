@@ -10,6 +10,7 @@ import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import { storageService } from '../../services/storage.service';
+import { isPayAtHospitalMethod } from '../../utils/paymentMode';
 
 const ALLOWED_ADMIN_FILE_EXTENSIONS = ['.pdf', '.jpg', '.jpeg', '.png'];
 
@@ -1964,12 +1965,17 @@ export const getLabBookingById = async (req: Request, res: Response, next: NextF
       ? Number(booking.hospital.hospitalShare)
       : (booking.hospitalSharePercentage !== null && booking.hospitalSharePercentage !== undefined ? Number(booking.hospitalSharePercentage) : 20);
 
-    const labShareRate = configuredLabShare;
-    const adminCommissionRate = 100 - labShareRate;
+    const isPayAtHospital = booking.payoutEligible === false || isPayAtHospitalMethod(booking.paymentMethod);
+    const labShareRate = isPayAtHospital ? 100 : configuredLabShare;
+    const adminCommissionRate = isPayAtHospital ? 0 : (100 - labShareRate);
 
     const totalEligibleAmount = Number(booking.totalAmount) || 0;
-    const labShareAmount = Math.round(((totalEligibleAmount * labShareRate) / 100) * 100) / 100;
-    const adminCommissionAmount = Math.round(((totalEligibleAmount * adminCommissionRate) / 100) * 100) / 100;
+    const labShareAmount = isPayAtHospital
+      ? totalEligibleAmount
+      : Math.round(((totalEligibleAmount * labShareRate) / 100) * 100) / 100;
+    const adminCommissionAmount = isPayAtHospital
+      ? 0
+      : Math.round(((totalEligibleAmount * adminCommissionRate) / 100) * 100) / 100;
 
     const financialBreakdown = {
       isConfigured: true,
@@ -2409,7 +2415,11 @@ export const updateHomeNursingBookingStatus = async (req: Request, res: Response
 
     const updateData: any = { status };
     if (status === 'CANCELLED') {
-      updateData.paymentStatus = 'REFUNDED';
+      const wasPaidOnline =
+        booking.paymentStatus === 'PAID' &&
+        !isPayAtHospitalMethod(booking.paymentMethod) &&
+        (booking.totalAmount || 0) > 0;
+      updateData.paymentStatus = wasPaidOnline ? 'REFUNDED' : 'CANCELLED';
       if (reason) {
         updateData.notes = booking.notes ? `${booking.notes}\n[Admin Cancellation Reason]: ${reason}` : `[Admin Cancellation Reason]: ${reason}`;
       }

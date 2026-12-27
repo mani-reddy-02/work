@@ -114,6 +114,7 @@ export interface CreateAppointmentPayload {
   reason?: string;
   opType?: string;
   fee?: number;
+  paymentMethod?: string;
 }
 
 export interface PrescriptionItem {
@@ -161,6 +162,9 @@ export interface OpBookingRecord {
   status: 'WAITING' | 'PENDING' | 'IN_CONSULTATION' | 'COMPLETED' | 'CANCELLED' | string;
   opType: string;
   fee: number;
+  paymentStatus?: string;
+  paymentMethod?: string | null;
+  payoutEligible?: boolean;
   reason?: string | null;
   createdAt: string;
   patientId?: string;

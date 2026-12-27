@@ -1,0 +1,91 @@
+# MediQuee Hospital & Diagnostic Lab Partner Portal — robots.txt
+# Compliant with Search & AI Crawler Guidelines
+
+# Standard Search Engine Crawlers
+User-agent: Googlebot
+User-agent: Googlebot-Image
+User-agent: Bingbot
+User-agent: Applebot
+User-agent: DuckDuckBot
+User-agent: Slurp
+Allow: /login
+Allow: /register
+Allow: /terms-of-service
+Allow: /privacy-policy
+Allow: /llms.txt
+Disallow: /dashboard
+Disallow: /appointments
+Disallow: /payouts
+Disallow: /patients
+Disallow: /doctor
+Disallow: /nurse
+Disallow: /receptionist
+Disallow: /lab
+Disallow: /profile
+Disallow: /settings
+Disallow: /notifications
+Disallow: /security
+Disallow: /forgot-password
+Disallow: /home-nursing
+Disallow: /services/
+Disallow: /add-
+Disallow: /edit-
+Disallow: /api/
+
+# AI Search & Retrieval Crawlers (GEO / Answer Engines)
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: PerplexityBot
+User-agent: Claude-SearchBot
+User-agent: Applebot-Extended
+Allow: /login
+Allow: /register
+Allow: /terms-of-service
+Allow: /privacy-policy
+Allow: /llms.txt
+Disallow: /dashboard
+Disallow: /appointments
+Disallow: /payouts
+Disallow: /patients
+Disallow: /doctor
+Disallow: /nurse
+Disallow: /receptionist
+Disallow: /lab
+Disallow: /profile
+Disallow: /settings
+Disallow: /notifications
+Disallow: /security
+Disallow: /forgot-password
+Disallow: /api/
+
+# Block Bulk AI Training & Aggressive Scrapers
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: Google-Extended
+User-agent: CCBot
+User-agent: Bytespider
+User-agent: Amazonbot
+Disallow: /
+
+# Default Policy
+User-agent: *
+Allow: /login
+Allow: /register
+Allow: /terms-of-service
+Allow: /privacy-policy
+Disallow: /dashboard
+Disallow: /appointments
+Disallow: /payouts
+Disallow: /patients
+Disallow: /doctor
+Disallow: /nurse
+Disallow: /receptionist
+Disallow: /lab
+Disallow: /profile
+Disallow: /settings
+Disallow: /notifications
+Disallow: /security
+Disallow: /forgot-password
+Disallow: /api/
+
+Sitemap: https://hospital.mediquee.in/sitemap.xml

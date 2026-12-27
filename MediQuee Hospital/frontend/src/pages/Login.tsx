@@ -44,7 +44,7 @@ export function Login() {
   }
 
   return (
-    <div className="min-h-screen bg-surface flex items-center justify-center p-4 relative overflow-hidden">
+    <main className="min-h-screen bg-surface flex items-center justify-center p-4 relative overflow-hidden">
       
       {/* Background decorative elements */}
       <div className="absolute top-[-10%] right-[-10%] w-[40%] h-[40%] bg-blue-400/20 rounded-full blur-3xl" />
@@ -63,10 +63,10 @@ export function Login() {
             transition={{ delay: 0.2, type: "spring", stiffness: 200 }}
             className="flex flex-col items-center mb-3"
           >
-            <img src={import.meta.env.BASE_URL + 'logo.png'} alt="MediQuee Hospital" className="h-10 w-auto object-contain" />
+            <img src={import.meta.env.BASE_URL + 'logo.png'} alt="MediQuee Hospital Partner Portal" className="h-10 w-auto object-contain" />
           </motion.div>
-          <h1 className="text-xl font-bold text-foreground">Welcome Back</h1>
-          <p className="text-muted text-xs mt-0.5">Log in to your account</p>
+          <h1 className="text-xl font-bold text-foreground text-center">MediQuee Hospital Partner Portal</h1>
+          <p className="text-muted text-xs mt-1 text-center">Clinical operations login for hospitals, doctors, labs, and nursing teams</p>
         </div>
 
         <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
@@ -151,16 +151,27 @@ export function Login() {
           <Link to="/register" className="text-primary font-bold text-sm hover:underline">Sign up</Link>
         </motion.div>
 
-        <motion.div 
+        <motion.footer 
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 0.7 }}
-          className="mt-4 pt-3 border-t border-border/60 text-center"
+          className="mt-4 pt-3 border-t border-border/60 text-center space-y-2"
         >
-          <span className="text-xs text-muted">Need help? Call Support: </span>
-          <a href="tel:8331045500" className="text-xs font-bold text-primary hover:underline">8331045500</a>
-        </motion.div>
+          <div>
+            <span className="text-xs text-muted">Need help? Call Support: </span>
+            <a href="tel:8331045500" className="text-xs font-bold text-primary hover:underline">8331045500</a>
+          </div>
+          <nav aria-label="Partner portal links" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-muted">
+            <Link to="/register" className="hover:text-primary hover:underline">Hospital Onboarding</Link>
+            <span aria-hidden="true">·</span>
+            <Link to="/terms-of-service" className="hover:text-primary hover:underline">Terms of Service</Link>
+            <span aria-hidden="true">·</span>
+            <Link to="/privacy-policy" className="hover:text-primary hover:underline">Privacy Policy</Link>
+            <span aria-hidden="true">·</span>
+            <a href="https://mediquee.in" target="_blank" rel="noopener noreferrer" className="hover:text-primary hover:underline">MediQuee.in</a>
+          </nav>
+        </motion.footer>
       </motion.div>
-    </div>
+    </main>
   )
 }

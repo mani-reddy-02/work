@@ -39,7 +39,7 @@ export function OnboardingLayout({
   }, [isNextDisabled, onNext]);
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] flex items-center justify-center lg:p-6">
+    <main className="min-h-screen bg-[#F7F8FA] flex items-center justify-center lg:p-6">
       
       {/* Subtle Background Gradient for Mobile */}
       <div className="fixed top-0 left-0 w-full h-[300px] bg-gradient-to-b from-[#1769E0]/5 to-transparent pointer-events-none lg:hidden" />
@@ -55,7 +55,7 @@ export function OnboardingLayout({
           
           <div className="relative z-10">
             <div className="mb-6 bg-white/95 p-3 rounded-2xl w-fit shadow-md">
-              <img src={import.meta.env.BASE_URL + 'logo.png'} alt="MediQuee" className="h-8 w-auto object-contain" />
+              <img src={import.meta.env.BASE_URL + 'logo.png'} alt="MediQuee Hospital Partner Portal" className="h-8 w-auto object-contain" />
             </div>
             <h1 className="text-[32px] font-black tracking-tight mb-4 leading-tight">
               Join the future of healthcare.
@@ -114,8 +114,15 @@ export function OnboardingLayout({
               </div>
               <div className="flex items-center gap-2 text-[12px] text-white/80 pl-1">
                 <PhoneCall className="w-3.5 h-3.5 text-blue-200" />
-                <span>Onboarding Support: <strong className="text-white">8331045500</strong></span>
+                <span>Onboarding Support: <a href="tel:8331045500" className="font-bold text-white hover:underline">8331045500</a></span>
               </div>
+              <nav aria-label="Hospital partner legal and navigation links" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-white/75 pl-1 pt-1">
+                <Link to="/login" className="hover:text-white hover:underline">Partner Login</Link>
+                <span aria-hidden="true">·</span>
+                <Link to="/terms-of-service" className="hover:text-white hover:underline">Terms of Service</Link>
+                <span aria-hidden="true">·</span>
+                <Link to="/privacy-policy" className="hover:text-white hover:underline">Privacy Policy</Link>
+              </nav>
             </div>
           </div>
         </div>
@@ -140,7 +147,7 @@ export function OnboardingLayout({
                 )}
                 
                 <div className="flex flex-col items-center justify-center flex-1">
-                  <img src={import.meta.env.BASE_URL + 'logo.png'} alt="MediQuee" className="h-6 w-auto object-contain lg:hidden" />
+                  <img src={import.meta.env.BASE_URL + 'logo.png'} alt="MediQuee Hospital Partner Portal" className="h-6 w-auto object-contain lg:hidden" />
                   <span className="text-[11px] font-semibold text-muted mt-0.5">Step {currentStep} of {totalSteps}</span>
                 </div>
                 
@@ -208,6 +215,6 @@ export function OnboardingLayout({
 
         </div>
       </div>
-    </div>
+    </main>
   );
 }

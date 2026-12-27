@@ -14,6 +14,7 @@ import { AssignNurseModal } from "@/components/appointments/AssignNurseModal"
 import { ReceptionistNavHeader } from "@/components/layout/ReceptionistNavHeader"
 import { HospitalCallModal } from "@/components/common/HospitalCallModal"
 import { maskPhoneNumber } from "@/services/callApi"
+import { collectAtHospitalPayment, getHospitalPaymentInfo } from "@/services/paymentCollectionApi"
 
 export function ReceptionistHomeNursing() {
   const { toast } = useToast();
@@ -521,30 +522,65 @@ export function ReceptionistHomeNursing() {
                         </button>
                       </div>
 
-                      {/* Action Footer with Explicit Complete Button */}
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/50">
-                        <div className="text-[11px] text-muted font-medium">
-                          Payment: <span className="font-bold text-gray-800 uppercase">{b.paymentStatus || 'PAID'}</span>
-                        </div>
+                      {/* Action Footer with Payment & Explicit Complete Button */}
+                      {(() => {
+                        const pInfo = getHospitalPaymentInfo({
+                          paymentMethod: b.paymentMethod,
+                          paymentStatus: b.paymentStatus,
+                          amount: b.totalAmount,
+                          status: b.status,
+                        });
+                        return (
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/50 flex-wrap">
+                            <div className="flex items-center gap-2 text-[11px] text-muted font-medium">
+                              <span>Payment:</span>
+                              <span className={cn("px-2 py-0.5 rounded-md text-[10px] font-bold", pInfo.badgeClass)}>
+                                {pInfo.shortLabel}
+                              </span>
+                            </div>
 
-                        <div className="flex items-center gap-2">
-                          {canComplete ? (
-                            <button
-                              onClick={() => handleCompleteBooking(b)}
-                              disabled={actionLoadingId === b.id}
-                              className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer active:scale-95 disabled:opacity-50"
-                              title="Manually complete this home nursing service"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>{actionLoadingId === b.id ? "Completing..." : "Complete Service"}</span>
-                            </button>
-                          ) : isCompleted ? (
-                            <span className="flex items-center gap-1 px-3 py-1.5 bg-gray-100 text-gray-700 rounded-xl text-xs font-bold">
-                              <CheckCheck className="w-3.5 h-3.5 text-emerald-600" /> Finished
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
+                            <div className="flex items-center gap-2">
+                              {pInfo.needsCollection && (
+                                <button
+                                  onClick={async () => {
+                                    if (!window.confirm(`Mark ₹${Math.round(b.totalAmount || 0)} as collected from ${b.patientName}?`)) return;
+                                    setActionLoadingId(b.id);
+                                    try {
+                                      await collectAtHospitalPayment('HOME_NURSING', b.id);
+                                      setBookings(prev => prev.map(item => item.id === b.id ? { ...item, paymentStatus: 'PAID' } : item));
+                                      toast('Payment marked as collected!', 'success');
+                                    } catch (err: any) {
+                                      toast(err.message || 'Failed to mark payment as collected', 'error');
+                                    } finally {
+                                      setActionLoadingId(null);
+                                    }
+                                  }}
+                                  disabled={actionLoadingId === b.id}
+                                  className="flex items-center gap-1 px-3 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>Mark Paid</span>
+                                </button>
+                              )}
+                              {canComplete ? (
+                                <button
+                                  onClick={() => handleCompleteBooking(b)}
+                                  disabled={actionLoadingId === b.id}
+                                  className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+                                  title="Manually complete this home nursing service"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>{actionLoadingId === b.id ? "Completing..." : "Complete Service"}</span>
+                                </button>
+                              ) : isCompleted ? (
+                                <span className="flex items-center gap-1 px-3 py-1.5 bg-gray-100 text-gray-700 rounded-xl text-xs font-bold">
+                                  <CheckCheck className="w-3.5 h-3.5 text-emerald-600" /> Finished
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   );
                 })}

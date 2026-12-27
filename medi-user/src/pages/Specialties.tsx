@@ -21,6 +21,8 @@ import { paymentApi } from '../services/paymentService';
 import { maskPhoneNumber } from '../lib/phoneMask';
 import { startMaskedHospitalCall } from '../lib/callApi';
 import TranslatableText from '../components/TranslatableText';
+import PaymentMethodSelector from '../components/PaymentMethodSelector';
+import { getPaymentDisplayInfo, type CheckoutPaymentMethod } from '../lib/paymentDisplay';
 
 // --- 5-STEP HOW IT WORKS DATA ---
 const opBookingStepsData = [
@@ -172,6 +174,7 @@ const Specialties = () => {
   const [patientPhone, setPatientPhone] = useState(() => paramPatientPhone || user?.phone || '');
   const [patientAge, setPatientAge] = useState(() => paramPatientAge || '');
   const [patientGender, setPatientGender] = useState(() => paramPatientGender || 'Male');
+  const [paymentMethod, setPaymentMethod] = useState<CheckoutPaymentMethod>('ONLINE');
 
   // Booking Confirmation State
   const [bookingId, setBookingId] = useState('');
@@ -599,7 +602,8 @@ const Specialties = () => {
         patientGender: patientGender || undefined,
         reason: reason || (isVideo ? 'Video Consultation' : 'OP Consultation visit'),
         opType: isVideo ? 'Video Consultation' : 'Normal',
-        fee: docFee
+        fee: docFee,
+        paymentMethod,
       });
 
       if (!res.success) {
@@ -619,9 +623,9 @@ const Specialties = () => {
       }
 
       const realBookingId = res.data.id || res.data.appointmentId;
-      const numDocFee = Number(docFee) || 0;
+      const numDocFee = Number(res.data?.fee ?? docFee) || 0;
 
-      if (numDocFee > 0 && realBookingId) {
+      if (paymentMethod !== 'PAY_AT_HOSPITAL' && numDocFee > 0 && realBookingId) {
         await paymentApi.initiatePayment({
           serviceType: isVideo ? 'VIDEO_CONSULTATION' : 'OP_BOOKING',
           bookingId: realBookingId,
@@ -632,7 +636,7 @@ const Specialties = () => {
           onSuccess: () => {
             setBookingId(realBookingId);
             setBookingStatus(res.data.status || 'CONFIRMED');
-            setConfirmedBookingData(res.data);
+            setConfirmedBookingData({ ...res.data, paymentStatus: 'PAID', paymentMethod: 'ONLINE' });
             setView('CONFIRMATION');
             showNotification(`Payment successful! Appointment with ${selectedDoctor?.name || 'Doctor'} confirmed.`);
             setIsSubmitting(false);
@@ -1930,9 +1934,15 @@ const Specialties = () => {
 
   // --- STEP 4: REVIEW & PAY ---
   const renderReviewAndPay = () => {
+    const numericFee =
+      selectedDoctor?.consultationFee !== undefined && selectedDoctor?.consultationFee !== null
+        ? Number(selectedDoctor.consultationFee)
+        : (selectedDoctor?.fees && selectedDoctor.fees !== 'Not specified'
+            ? Number(String(selectedDoctor.fees).replace(/[^0-9.]/g, '')) || 500
+            : 500);
     const feeDisplay = selectedDoctor?.fees && selectedDoctor.fees !== 'Not specified'
       ? selectedDoctor.fees
-      : (selectedDoctor?.consultationFee ? `₹${selectedDoctor.consultationFee}` : '₹500');
+      : (selectedDoctor?.consultationFee !== undefined ? `₹${selectedDoctor.consultationFee}` : '₹500');
 
     return (
       <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6 animate-in fade-in slide-in-from-right-4 space-y-6">
@@ -2223,6 +2233,19 @@ const Specialties = () => {
           </>
         )}
 
+        {/* Payment Method Selector */}
+        <PaymentMethodSelector
+          value={paymentMethod}
+          onChange={setPaymentMethod}
+          amount={numericFee}
+          disabled={isSubmitting}
+          payAtHospitalDescription={
+            isVideo
+              ? 'Pay directly via Cash or UPI at the hospital counter before or during your consultation.'
+              : 'Pay directly via Cash or UPI at the hospital counter when you arrive.'
+          }
+        />
+
         {/* Pricing & Payment Summary */}
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
           <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
@@ -2239,20 +2262,44 @@ const Specialties = () => {
               <span className="font-bold text-emerald-600">FREE</span>
             </div>
             <div className="pt-2 border-t border-slate-100 flex justify-between text-sm">
-              <span className="font-extrabold text-slate-900">Total Payable</span>
+              <span className="font-extrabold text-slate-900">
+                {paymentMethod === 'PAY_AT_HOSPITAL' ? 'Payable at Hospital' : 'Total Payable'}
+              </span>
               <span className="font-black text-slate-900 text-base">{feeDisplay}</span>
             </div>
           </div>
 
-          <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-100 flex items-center justify-between text-xs">
+          <div
+            className={`p-3 rounded-xl border flex items-center justify-between text-xs ${
+              paymentMethod === 'PAY_AT_HOSPITAL'
+                ? 'bg-emerald-50/70 border-emerald-200'
+                : 'bg-blue-50/70 border-blue-100'
+            }`}
+          >
             <div className="flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-blue-600 shrink-0" />
-              <span className="font-bold text-blue-900">
-                {isVideo ? 'Online Video Consultation (UPI / Card / NetBanking)' : 'Pay Online (UPI / Card / NetBanking)'}
+              {paymentMethod === 'PAY_AT_HOSPITAL' ? (
+                <Building2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              ) : (
+                <CreditCard className="w-4 h-4 text-blue-600 shrink-0" />
+              )}
+              <span
+                className={`font-bold ${
+                  paymentMethod === 'PAY_AT_HOSPITAL' ? 'text-emerald-900' : 'text-blue-900'
+                }`}
+              >
+                {paymentMethod === 'PAY_AT_HOSPITAL'
+                  ? 'Pay at Hospital (Cash / UPI at Counter)'
+                  : 'Pay Online (UPI / Card / NetBanking)'}
               </span>
             </div>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white text-blue-700 border border-blue-200 uppercase tracking-wide">
-              Online Only
+            <span
+              className={`text-[10px] font-bold px-2 py-0.5 rounded-md bg-white border uppercase tracking-wide ${
+                paymentMethod === 'PAY_AT_HOSPITAL'
+                  ? 'text-emerald-700 border-emerald-200'
+                  : 'text-blue-700 border-blue-200'
+              }`}
+            >
+              {paymentMethod === 'PAY_AT_HOSPITAL' ? 'Pay at Hospital' : 'Online'}
             </span>
           </div>
         </div>
@@ -2280,7 +2327,13 @@ const Specialties = () => {
               </>
             ) : (
               <>
-                <span>Confirm & Book Appointment</span>
+                <span>
+                  {paymentMethod === 'PAY_AT_HOSPITAL' && numericFee > 0
+                    ? `Confirm Appointment (Pay at Hospital ${feeDisplay})`
+                    : numericFee > 0
+                    ? `Confirm & Pay Online (${feeDisplay})`
+                    : 'Confirm & Book Appointment'}
+                </span>
                 <ChevronRight className="w-4 h-4" />
               </>
             )}
@@ -2416,15 +2469,29 @@ const Specialties = () => {
             </div>
 
             {/* Fee & Payment Status */}
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between text-xs">
-              <div>
-                <span className="font-semibold text-slate-600 block">Total Consultation Fee</span>
-                <span className="text-[10px] text-emerald-600 font-bold flex items-center gap-1 mt-0.5">
-                  <CheckCircle2 className="w-3 h-3" /> Paid Online
-                </span>
-              </div>
-              <span className="font-extrabold text-slate-900">{feeDisplay}</span>
-            </div>
+            {(() => {
+              const paymentInfo = getPaymentDisplayInfo({
+                paymentMethod: confirmedBookingData?.paymentMethod || paymentMethod,
+                paymentStatus: confirmedBookingData?.paymentStatus,
+                amount: confirmedBookingData?.fee,
+                status: confirmedBookingData?.status || bookingStatus,
+              });
+              return (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between text-xs">
+                  <div>
+                    <span className="font-semibold text-slate-600 block">
+                      {paymentInfo.amountLabel}
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold inline-flex items-center gap-1 mt-0.5 px-2 py-0.5 rounded-md ${paymentInfo.badgeClass}`}
+                    >
+                      <CheckCircle2 className="w-3 h-3" /> {paymentInfo.detailLabel}
+                    </span>
+                  </div>
+                  <span className="font-extrabold text-slate-900">{feeDisplay}</span>
+                </div>
+              );
+            })()}
           </div>
         </div>
 

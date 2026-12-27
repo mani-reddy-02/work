@@ -44,6 +44,8 @@ import PrePaymentReviewsSummary from '../components/PrePaymentReviewsSummary';
 import ProviderReviewsModal from '../components/ProviderReviewsModal';
 import { useUIStore } from '../lib/uiStore';
 import { scrollToTop } from '../utils/scroll';
+import PaymentMethodSelector from '../components/PaymentMethodSelector';
+import { getPaymentDisplayInfo, type CheckoutPaymentMethod } from '../lib/paymentDisplay';
 
 const mockHospitals: NursingProviderRecord[] = [];
 
@@ -205,6 +207,7 @@ const HomeNursingList = () => {
   });
 
   const [confirmedBooking, setConfirmedBooking] = useState<any>(null);
+  const [paymentMethod, setPaymentMethod] = useState<CheckoutPaymentMethod>('ONLINE');
 
   // 1. Load active services and categories from backend based on user location
   useEffect(() => {
@@ -366,7 +369,7 @@ const HomeNursingList = () => {
     setViewState('SUMMARY');
   };
 
-  // Direct PayU Payment & Booking Creation
+  // Checkout & Booking Creation (Pay Online or Pay at Hospital)
   const handleProceedToPayU = async () => {
     setIsSubmitting(true);
     setBookingError(null);
@@ -391,7 +394,7 @@ const HomeNursingList = () => {
         city: patientDetails.city.trim() || undefined,
         pincode: patientDetails.pincode.trim() || undefined,
         notes: patientDetails.notes.trim() || undefined,
-        paymentMethod: 'PAYU',
+        paymentMethod: paymentMethod === 'PAY_AT_HOSPITAL' ? 'PAY_AT_HOSPITAL' : 'ONLINE',
       };
 
       const res = await homeNursingApi.createBooking(payload);
@@ -400,7 +403,7 @@ const HomeNursingList = () => {
         const createdBooking = res.data;
         const numPrice = calculatedPriceNumber || 0;
 
-        if (numPrice > 0 && createdBooking?.id) {
+        if (paymentMethod !== 'PAY_AT_HOSPITAL' && numPrice > 0 && createdBooking?.id) {
           await paymentApi.initiatePayment({
             serviceType: 'HOME_NURSING',
             bookingId: createdBooking.id,
@@ -409,12 +412,12 @@ const HomeNursingList = () => {
             patientEmail: patientDetails.email.trim() || undefined,
             serviceName: `Home Nursing - ${selectedService?.name || 'Healthcare Service'}`,
             onSuccess: () => {
-              setConfirmedBooking(createdBooking);
+              setConfirmedBooking({ ...createdBooking, paymentStatus: 'PAID', paymentMethod: 'ONLINE' });
               setViewState('CONFIRMED');
               setIsSubmitting(false);
             },
             onFailure: (errMsg) => {
-              setBookingError(`Payment failed or cancelled: ${errMsg}. You can retry your PayU payment below.`);
+              setBookingError(`Payment failed or cancelled: ${errMsg}. You can retry your online payment below.`);
               setIsSubmitting(false);
             },
           });
@@ -1124,6 +1127,17 @@ const HomeNursingList = () => {
                 </div>
               )}
 
+              {/* Payment Method Selector */}
+              <div className="mb-5">
+                <PaymentMethodSelector
+                  value={paymentMethod}
+                  onChange={setPaymentMethod}
+                  amount={calculatedPriceNumber}
+                  disabled={isSubmitting}
+                  payAtHospitalDescription="Pay directly via Cash or UPI during the home nursing visit or at hospital counter."
+                />
+              </div>
+
               {/* Price Breakdown */}
               <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm mb-5 relative overflow-hidden">
                 <div className="absolute top-0 right-0 w-24 h-24 bg-blue-50 rounded-bl-full -mr-4 -mt-4 opacity-50 pointer-events-none"></div>
@@ -1138,7 +1152,9 @@ const HomeNursingList = () => {
                   <div className="h-[1px] w-full border-t border-dashed border-slate-200 my-2"></div>
                   <div className="flex justify-between items-end">
                     <div>
-                      <span className="block text-[11px] font-bold text-slate-400 mb-0.5 uppercase tracking-wide">Total Payable</span>
+                      <span className="block text-[11px] font-bold text-slate-400 mb-0.5 uppercase tracking-wide">
+                        {paymentMethod === 'PAY_AT_HOSPITAL' ? 'Payable at Hospital / Visit' : 'Total Payable'}
+                      </span>
                     </div>
                     <span className="text-blue-600 font-black text-[20px] tracking-tight">{formattedDisplayPrice}</span>
                   </div>
@@ -1155,14 +1171,20 @@ const HomeNursingList = () => {
                   {isSubmitting ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Redirecting to PayU...</span>
+                      <span>
+                        {paymentMethod === 'PAY_AT_HOSPITAL'
+                          ? 'Confirming Booking...'
+                          : 'Redirecting to Payment...'}
+                      </span>
                     </>
                   ) : (
                     <>
                       <CreditCard className="w-4 h-4" />
                       <span>
-                        {calculatedPriceNumber > 0
-                          ? `Proceed to PayU Payment (${formattedDisplayPrice})`
+                        {paymentMethod === 'PAY_AT_HOSPITAL' && calculatedPriceNumber > 0
+                          ? `Confirm Booking (Pay at Hospital ${formattedDisplayPrice})`
+                          : calculatedPriceNumber > 0
+                          ? `Confirm & Pay Online (${formattedDisplayPrice})`
                           : 'Confirm Booking'}
                       </span>
                     </>
@@ -1224,12 +1246,22 @@ const HomeNursingList = () => {
                     {patientDetails.date}, {patientDetails.time}
                   </span>
                 </div>
-                <div className="flex justify-between items-center pb-3 border-b border-slate-100 mb-3">
-                  <span className="text-[11px] font-bold text-slate-500">Payment Status</span>
-                  <span className="bg-emerald-50 text-emerald-700 px-2 py-1 rounded-md text-[10px] font-bold">
-                    Paid
-                  </span>
-                </div>
+                {(() => {
+                  const pInfo = getPaymentDisplayInfo({
+                    paymentMethod: confirmedBooking?.paymentMethod || paymentMethod,
+                    paymentStatus: confirmedBooking?.paymentStatus,
+                    amount: confirmedBooking?.totalAmount ?? calculatedPriceNumber,
+                    status: confirmedBooking?.status,
+                  });
+                  return (
+                    <div className="flex justify-between items-center pb-3 border-b border-slate-100 mb-3">
+                      <span className="text-[11px] font-bold text-slate-500">Payment Status</span>
+                      <span className={`px-2 py-1 rounded-md text-[10px] font-bold ${pInfo.badgeClass}`}>
+                        {pInfo.detailLabel}
+                      </span>
+                    </div>
+                  );
+                })()}
                 <div className="flex justify-between items-center">
                   <span className="text-[11px] font-bold text-slate-500">Amount</span>
                   <span className="text-[15px] font-black text-blue-600">

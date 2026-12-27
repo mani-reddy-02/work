@@ -14,6 +14,7 @@ import { resolveFileUrl } from "@/utils/fileUtils"
 import { useToast } from "@/context/ToastContext"
 import { HospitalCallModal } from "@/components/common/HospitalCallModal"
 import { maskPhoneNumber } from "@/services/callApi"
+import { collectAtHospitalPayment, getHospitalPaymentInfo } from "@/services/paymentCollectionApi"
 
 export function LabOrderDetail() {
   const navigate = useNavigate()
@@ -776,22 +777,63 @@ export function LabOrderDetail() {
               </div>
 
               {/* Price & Billing Footer */}
-              <div className="p-5 bg-gray-50 border-t border-border flex flex-col gap-2">
-                <div className="flex items-center justify-between text-xs text-muted">
-                  <span>Diagnostic Tests Subtotal:</span>
-                  <span className="font-semibold text-foreground">₹{booking.testPrice || (booking.totalAmount - (booking.homeCollectionFee || 0))}</span>
-                </div>
-                {booking.homeCollectionFee > 0 && (
-                  <div className="flex items-center justify-between text-xs text-muted">
-                    <span>Home Sample Collection Fee:</span>
-                    <span className="font-semibold text-teal-700">₹{booking.homeCollectionFee}</span>
+              {(() => {
+                const pInfo = getHospitalPaymentInfo({
+                  paymentMethod: booking.paymentMethod,
+                  paymentStatus: booking.paymentStatus,
+                  amount: booking.totalAmount,
+                  status: booking.status,
+                });
+                const collectServiceType =
+                  booking.bookingType === 'HOME_COLLECTION' ? 'HOME_SAMPLE' : 'LAB_BOOKING';
+                return (
+                  <div className="p-5 bg-gray-50 border-t border-border flex flex-col gap-2">
+                    <div className="flex items-center justify-between text-xs text-muted">
+                      <span>Diagnostic Tests Subtotal:</span>
+                      <span className="font-semibold text-foreground">₹{booking.testPrice || (booking.totalAmount - (booking.homeCollectionFee || 0))}</span>
+                    </div>
+                    {booking.homeCollectionFee > 0 && (
+                      <div className="flex items-center justify-between text-xs text-muted">
+                        <span>Home Sample Collection Fee:</span>
+                        <span className="font-semibold text-teal-700">₹{booking.homeCollectionFee}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between text-xs pt-1">
+                      <span className="text-muted">Payment Status:</span>
+                      <span className={cn("px-2 py-0.5 rounded-md text-[11px] font-bold", pInfo.badgeClass)}>
+                        {pInfo.shortLabel}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm font-black text-foreground pt-2 border-t border-border/60">
+                      <span>{pInfo.isPaid ? 'Total Amount Paid:' : 'Amount Payable at Lab / Collection:'}</span>
+                      <span className="text-lg text-primary">₹{booking.totalAmount}</span>
+                    </div>
+                    {pInfo.needsCollection && (
+                      <button
+                        type="button"
+                        disabled={isUpdating}
+                        onClick={async () => {
+                          if (!window.confirm(`Confirm ₹${booking.totalAmount} Cash / UPI collected for this lab order?`)) return;
+                          setIsUpdating(true);
+                          try {
+                            await collectAtHospitalPayment(collectServiceType, booking.id);
+                            setBooking((prev: any) => (prev ? { ...prev, paymentStatus: 'PAID' } : prev));
+                            toast('Payment marked as collected!', 'success');
+                          } catch (err: any) {
+                            toast(err.message || 'Failed to update payment status', 'error');
+                          } finally {
+                            setIsUpdating(false);
+                          }
+                        }}
+                        className="mt-2 w-full py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>Mark Pay at Hospital as Collected (₹{booking.totalAmount})</span>
+                      </button>
+                    )}
                   </div>
-                )}
-                <div className="flex items-center justify-between text-sm font-black text-foreground pt-2 border-t border-border/60">
-                  <span>Total Amount Paid:</span>
-                  <span className="text-lg text-primary">₹{booking.totalAmount}</span>
-                </div>
-              </div>
+                );
+              })()}
             </div>
 
             {/* Home Collection Logistics (if applicable) */}

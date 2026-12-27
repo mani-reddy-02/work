@@ -5,6 +5,7 @@ import { Role } from '@prisma/client';
 import { sendNotification } from '../notifications/notifications.service';
 import { calculateHaversineDistanceKm, formatDistanceText, parseGeoParams, getEffectiveCoordinates } from '../../utils/geo';
 import { maskPhoneNumber, maskTrailingPhoneNumber } from '../../utils/phoneCrypto';
+import { buildInitialBookingFinancials, isPayAtHospitalMethod } from '../../utils/paymentMode';
 
 // Generate unique human-readable booking number
 const generateBookingNumber = (): string => {
@@ -531,7 +532,8 @@ export const createNursingBooking = async (req: Request, res: Response, next: Ne
       city,
       pincode,
       notes,
-      paymentMethod = 'CARD',
+      paymentMethod,
+      paymentMode,
     } = req.body;
 
     // 1. Validate required fields
@@ -668,11 +670,12 @@ export const createNursingBooking = async (req: Request, res: Response, next: Ne
 
       const hospitalConfig = await tx.hospital.findUnique({ where: { id: hospitalId }, select: { hospitalShare: true } });
       const hospitalSharePct = hospitalConfig?.hospitalShare ?? 80.0;
-      const mediqueeCommissionPct = 100.0 - hospitalSharePct;
-      const hospitalAmt = trustedTotalAmount * (hospitalSharePct / 100);
-      const mediqueeAmt = trustedTotalAmount * (mediqueeCommissionPct / 100);
-      const initialStatus = trustedTotalAmount > 0 ? 'PAYMENT_PENDING' : 'CONFIRMED';
-      const initialPaymentStatus = trustedTotalAmount > 0 ? 'PENDING' : 'PAID';
+      const financials = buildInitialBookingFinancials({
+        grossAmount: trustedTotalAmount,
+        hospitalSharePct,
+        rawPaymentMethod: paymentMethod || paymentMode || 'ONLINE',
+      });
+      const initialStatus = financials.isImmediateConfirm ? 'CONFIRMED' : 'PAYMENT_PENDING';
 
       return await tx.homeNursingBooking.create({
         data: {
@@ -694,22 +697,23 @@ export const createNursingBooking = async (req: Request, res: Response, next: Ne
           pincode: pincode ? pincode.trim() : null,
           notes: notes ? notes.trim() : null,
           status: initialStatus,
-          paymentStatus: initialPaymentStatus,
-          paymentMethod,
+          paymentStatus: financials.paymentStatus,
+          paymentMethod: financials.paymentMethod,
+          payoutEligible: financials.payoutEligible,
           totalAmount: trustedTotalAmount,
-          hospitalSharePercentage: hospitalSharePct,
-          mediqueeCommissionPercentage: mediqueeCommissionPct,
-          hospitalAmount: hospitalAmt,
-          mediqueeAmount: mediqueeAmt,
+          hospitalSharePercentage: financials.hospitalSharePercentage,
+          mediqueeCommissionPercentage: financials.mediqueeCommissionPercentage,
+          hospitalAmount: financials.hospitalAmount,
+          mediqueeAmount: financials.mediqueeAmount,
         },
       });
     }, {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable
     });
 
-    // Only send confirmation notifications & WhatsApp immediately when totalAmount <= 0.
-    // Paid orders dispatch confirmations in PaymentsService after Razorpay payment succeeds.
-    if (newBooking.totalAmount <= 0) {
+    // Notify & trigger WhatsApp immediately when totalAmount <= 0 or Pay at Hospital.
+    // Online paid orders dispatch confirmations in PaymentsService after payment succeeds.
+    if (newBooking.status !== 'PAYMENT_PENDING') {
       // Fire notification to patient
       const displayDate = new Date(newBooking.serviceDate).toLocaleDateString('en-US', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
       sendNotification({
@@ -762,6 +766,8 @@ export const createNursingBooking = async (req: Request, res: Response, next: Ne
         totalAmount: newBooking.totalAmount,
         status: newBooking.status,
         paymentStatus: newBooking.paymentStatus,
+        paymentMethod: newBooking.paymentMethod,
+        payoutEligible: newBooking.payoutEligible,
         createdAt: newBooking.createdAt,
       },
     });
@@ -1006,11 +1012,16 @@ export const cancelNursingBooking = async (req: Request, res: Response, next: Ne
       });
     }
 
+    const wasPaidOnline =
+      booking.paymentStatus === 'PAID' &&
+      !isPayAtHospitalMethod(booking.paymentMethod) &&
+      (booking.totalAmount || 0) > 0;
+
     const updated = await prisma.homeNursingBooking.update({
       where: { id: booking.id },
       data: {
         status: 'CANCELLED',
-        paymentStatus: 'REFUNDED',
+        paymentStatus: wasPaidOnline ? 'REFUNDED' : 'CANCELLED',
       },
     });
 
@@ -1122,6 +1133,9 @@ export const getNurseDashboard = async (req: Request, res: Response, next: NextF
       rawStatus: b.status,
       duration: b.duration || b.service?.duration || 'Per Visit',
       totalAmount: b.totalAmount,
+      paymentStatus: b.paymentStatus,
+      paymentMethod: b.paymentMethod,
+      payoutEligible: b.payoutEligible,
       distance: b.city ? `${b.city}` : 'Patient Home',
     });
 
@@ -1206,6 +1220,9 @@ export const getNurseVisits = async (req: Request, res: Response, next: NextFunc
       rawStatus: b.status,
       duration: b.duration || b.service?.duration || 'Per Visit',
       totalAmount: b.totalAmount,
+      paymentStatus: b.paymentStatus,
+      paymentMethod: b.paymentMethod,
+      payoutEligible: b.payoutEligible,
       distance: b.city ? `${b.city}` : 'Patient Home',
     });
 
@@ -1527,6 +1544,8 @@ export const getHospitalNursingBookings = async (req: Request, res: Response, ne
       city: b.city,
       status: b.status,
       paymentStatus: b.paymentStatus,
+      paymentMethod: b.paymentMethod,
+      payoutEligible: b.payoutEligible,
       totalAmount: b.totalAmount,
       nurseId: b.nurseId,
       nurse: b.nurse,

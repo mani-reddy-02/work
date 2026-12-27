@@ -87,9 +87,11 @@ import { Login } from "./pages/Login"
 import { Register } from "./pages/Register"
 import { ForgotPassword } from "./pages/ForgotPassword"
 import { TermsOfService } from "./pages/TermsOfService"
+import { RouteSeo } from "./components/seo/RouteSeo"
+import SplashScreen from "./components/SplashScreen"
 import './index.css'
 
-import { type ReactNode } from "react"
+import { useCallback, useState, type ReactNode } from "react"
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
   const { isAuthenticated, isLoading } = useAuth()
@@ -116,6 +118,21 @@ function RoleRedirect() {
   return <Navigate to="/dashboard" replace /> // admin
 }
 
+function GuestOnlyRoute({ children }: { children: ReactNode }) {
+  const { isAuthenticated, isLoading } = useAuth()
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+      </div>
+    );
+  }
+
+  if (isAuthenticated) return <RoleRedirect />
+  return children
+}
+
 function AnimatedRoutes() {
   const location = useLocation()
 
@@ -124,9 +141,11 @@ function AnimatedRoutes() {
       <Routes location={location} key={location.pathname}>
         {/* Auth Routes */}
         <Route path="/login" element={
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <Login />
-          </motion.div>
+          <GuestOnlyRoute>
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+              <Login />
+            </motion.div>
+          </GuestOnlyRoute>
         } />
         <Route path="/register" element={
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -268,12 +287,17 @@ function AnimatedRoutes() {
 }
 
 function App() {
+  const [showSplash, setShowSplash] = useState(true);
+  const handleSplashComplete = useCallback(() => setShowSplash(false), []);
+
   return (
     <ThemeProvider>
       <ToastProvider>
         <AuthProvider>
           <NotificationProvider>
+            {showSplash && <SplashScreen onComplete={handleSplashComplete} />}
             <BrowserRouter basename={import.meta.env.BASE_URL}>
+              <RouteSeo />
               <AnimatedRoutes />
             </BrowserRouter>
           </NotificationProvider>

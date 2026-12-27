@@ -88,6 +88,7 @@ export async function generateWeeklySettlementsEngine() {
     prisma.labBooking.findMany({
       where: {
         totalAmount: { gt: 0 },
+        payoutEligible: true,
         status: { in: ['COMPLETED', 'REPORT_READY'] }
       },
       include: {
@@ -98,6 +99,7 @@ export async function generateWeeklySettlementsEngine() {
     prisma.homeNursingBooking.findMany({
       where: {
         totalAmount: { gt: 0 },
+        payoutEligible: true,
         paymentStatus: 'PAID',
         status: 'COMPLETED'
       },

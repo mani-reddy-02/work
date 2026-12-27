@@ -3,6 +3,7 @@ import { expect, test, describe, vi, beforeEach } from 'vitest';
 import Specialties from '../pages/Specialties';
 import React from 'react';
 import { doctorApi, opAppointmentApi, type DoctorRecord } from '../lib/opAppointmentApi';
+import { paymentApi } from '../services/paymentService';
 
 const mockDoctors: DoctorRecord[] = [
   {
@@ -94,6 +95,10 @@ describe('Specialties Component - 5-Step Booking Flow (OP Consultation)', () => 
         availableSlots: ['09:00 AM', '10:00 AM', '11:00 AM', '02:00 PM'],
         bookedSlots: []
       }
+    });
+    vi.spyOn(paymentApi, 'cleanupAbandonedPayuCheckout').mockResolvedValue(false);
+    vi.spyOn(paymentApi, 'initiatePayment').mockImplementation(async ({ onSuccess }) => {
+      await onSuccess({});
     });
   });
 
@@ -241,8 +246,8 @@ describe('Specialties Component - 5-Step Booking Flow (OP Consultation)', () => 
     const patientInput = screen.getByPlaceholderText('Full name');
     fireEvent.change(patientInput, { target: { value: 'John Doe' } });
 
-    // Confirm booking
-    const confirmBtn = screen.getByRole('button', { name: /Confirm & Book Appointment/i });
+    // Confirm booking with Online Payment (default)
+    const confirmBtn = screen.getByRole('button', { name: /Confirm & Pay Online/i });
     fireEvent.click(confirmBtn);
 
     // Step 5: Confirmation screen with real persisted ID
@@ -256,8 +261,49 @@ describe('Specialties Component - 5-Step Booking Flow (OP Consultation)', () => 
     expect(appointmentSpy).toHaveBeenCalledWith(expect.objectContaining({
       doctorId: 'doc-101',
       hospitalId: 'hosp-1',
-      patientName: 'John Doe'
+      patientName: 'John Doe',
+      paymentMethod: 'ONLINE',
     }));
+  });
+
+  test('Allows booking OP consultation with Pay at Hospital without redirecting to online gateway', async () => {
+    const appointmentSpy = vi.spyOn(opAppointmentApi, 'createOpAppointment').mockResolvedValueOnce({
+      success: true,
+      data: {
+        id: '041d83a3-pah-1111-ac48-b343d3c9bb99',
+        status: 'WAITING',
+        fee: 600,
+        paymentMethod: 'PAY_AT_HOSPITAL',
+        paymentStatus: 'PENDING',
+      },
+    });
+
+    render(<Specialties />);
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Loading verified disease conditions/i)).not.toBeInTheDocument();
+    });
+    const fever = screen.getByText('Fever');
+    fireEvent.click(fever.parentElement || fever);
+
+    await screen.findByText('Dr. Sarah Jenkins');
+    fireEvent.click(screen.getAllByRole('button', { name: /Select & Book Slot/i })[0]);
+    fireEvent.click(await screen.findByText('10:00 AM'));
+    fireEvent.click(screen.getByRole('button', { name: /Proceed to Review & Pay/i }));
+
+    const patientInput = await screen.findByPlaceholderText('Full name');
+    fireEvent.change(patientInput, { target: { value: 'John Doe' } });
+
+    fireEvent.click(screen.getByRole('radio', { name: /Pay at Hospital/i }));
+    const confirmBtn = await screen.findByRole('button', { name: /Confirm Appointment \(Pay at Hospital/i });
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(appointmentSpy).toHaveBeenCalledWith(expect.objectContaining({ paymentMethod: 'PAY_AT_HOSPITAL' }));
+      expect(paymentApi.initiatePayment).not.toHaveBeenCalled();
+      expect(screen.getByText('Appointment Confirmed')).toBeInTheDocument();
+      expect(screen.getByText('Pay at Hospital (Cash / UPI)')).toBeInTheDocument();
+    });
   });
 
   test('Selecting categorical disease first shows disease list, then opens doctor list', async () => {
@@ -315,7 +361,7 @@ describe('Specialties Component - 5-Step Booking Flow (OP Consultation)', () => 
     const patientInput = await screen.findByPlaceholderText('Full name');
     fireEvent.change(patientInput, { target: { value: 'Jane Doe' } });
 
-    fireEvent.click(screen.getByRole('button', { name: /Confirm & Book Appointment/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm & Pay Online/i }));
 
     // Error message shown, confirmation screen never rendered
     expect((await screen.findAllByText(/This appointment slot is no longer available/i)).length).toBeGreaterThanOrEqual(1);
