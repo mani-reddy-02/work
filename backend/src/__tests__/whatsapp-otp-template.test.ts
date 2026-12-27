@@ -21,7 +21,7 @@ async function runTests() {
   (prisma.whatsAppOtp as any).create = async () => ({ id: 'test-otp-row' });
 
   try {
-    // 1. Default behavior: prioritizes `mediquee_auth_otp` with body + Copy Code button
+    // 1. Default behavior: prioritizes `mediquee_welcome_update` (clean MediQuee Healthcare OTP format)
     env.META_WA_OTP_TEMPLATE_NAME = undefined;
     env.META_WA_TEMPLATE_NAME = undefined;
     calls.length = 0;
@@ -32,19 +32,50 @@ async function runTests() {
         languageCode: params.languageCode,
         components: params.components,
       });
-      return { success: true, configured: true, providerMessageId: 'wamid.auth1' };
+      return { success: true, configured: true, providerMessageId: 'wamid.welcome1' };
     };
 
     const res1 = await WhatsAppOtpService.requestOtp('9123456780');
     assert.strictEqual(res1.success, true);
     assert.strictEqual(calls.length, 1);
-    assert.strictEqual(calls[0].templateName, 'mediquee_auth_otp');
+    assert.strictEqual(calls[0].templateName, 'mediquee_welcome_update');
     assert.strictEqual(calls[0].languageCode, 'en');
-    assert.strictEqual(calls[0].components.length, 2);
+    assert.strictEqual(calls[0].components.length, 1);
     assert.strictEqual(calls[0].components[0].type, 'body');
-    assert.strictEqual(calls[0].components[1].type, 'button');
+    assert.strictEqual(calls[0].components[0].parameters[0].text, 'Valued User');
+    assert.match(calls[0].components[0].parameters[1].text, /^Verification Code \(OTP\): \d{6}$/);
+    assert.strictEqual(
+      calls[0].components[0].parameters[2].text,
+      'Use this one-time password to sign in securely to MediQuee Healthcare. Valid for 5 minutes — please do not share it with anyone.'
+    );
 
-    // 2. Retries body-only when Meta reports 132012 parameter mismatch on button
+    // 2. Falls back to approved UTILITY `mediquee_service_confirmed` if `mediquee_welcome_update` fails
+    calls.length = 0;
+    WhatsAppClient.sendTemplateMessage = async (params) => {
+      calls.push({
+        templateName: params.templateName,
+        languageCode: params.languageCode,
+        components: params.components,
+      });
+      if (params.templateName === 'mediquee_welcome_update') {
+        return {
+          success: false,
+          configured: true,
+          error: 'Meta API Error (131049): Marketing template frequency cap',
+        };
+      }
+      return { success: true, configured: true, providerMessageId: 'wamid.fallback' };
+    };
+
+    const res2 = await WhatsAppOtpService.requestOtp('9123456781');
+    assert.strictEqual(res2.success, true);
+    assert.strictEqual(calls.length, 2);
+    assert.strictEqual(calls[0].templateName, 'mediquee_welcome_update');
+    assert.strictEqual(calls[1].templateName, 'mediquee_service_confirmed');
+    assert.strictEqual(calls[1].components[0].parameters.length, 8);
+
+    // 3. Explicit META_WA_OTP_TEMPLATE_NAME auth override sends body + Copy Code button and retries body-only on 132012
+    env.META_WA_OTP_TEMPLATE_NAME = 'mediquee_auth_otp';
     calls.length = 0;
     WhatsAppClient.sendTemplateMessage = async (params) => {
       calls.push({
@@ -62,39 +93,14 @@ async function runTests() {
       return { success: true, configured: true, providerMessageId: 'wamid.auth2' };
     };
 
-    const res2 = await WhatsAppOtpService.requestOtp('9123456781');
-    assert.strictEqual(res2.success, true);
+    const res3 = await WhatsAppOtpService.requestOtp('9123456782');
+    assert.strictEqual(res3.success, true);
     assert.strictEqual(calls.length, 2);
     assert.strictEqual(calls[1].templateName, 'mediquee_auth_otp');
     assert.strictEqual(calls[1].components.length, 1);
     assert.strictEqual(calls[1].components[0].type, 'body');
 
-    // 3. Falls back to approved UTILITY `mediquee_service_confirmed` (before MARKETING) if `mediquee_auth_otp` is missing (132001)
-    calls.length = 0;
-    WhatsAppClient.sendTemplateMessage = async (params) => {
-      calls.push({
-        templateName: params.templateName,
-        languageCode: params.languageCode,
-        components: params.components,
-      });
-      if (params.templateName === 'mediquee_auth_otp') {
-        return {
-          success: false,
-          configured: true,
-          error: 'Meta API Error (132001): Template name does not exist',
-        };
-      }
-      return { success: true, configured: true, providerMessageId: 'wamid.fallback' };
-    };
-
-    const res3 = await WhatsAppOtpService.requestOtp('9123456782');
-    assert.strictEqual(res3.success, true);
-    assert.strictEqual(calls.length, 2);
-    assert.strictEqual(calls[0].templateName, 'mediquee_auth_otp');
-    assert.strictEqual(calls[1].templateName, 'mediquee_service_confirmed');
-    assert.strictEqual(calls[1].components[0].parameters.length, 8);
-
-    // 4. Honors explicit META_WA_OTP_TEMPLATE_NAME override
+    // 4. Honors custom META_WA_OTP_TEMPLATE_NAME override
     env.META_WA_OTP_TEMPLATE_NAME = 'custom_auth_tpl';
     calls.length = 0;
     WhatsAppClient.sendTemplateMessage = async (params) => {

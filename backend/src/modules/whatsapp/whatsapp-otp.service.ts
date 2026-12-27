@@ -7,7 +7,6 @@ export class WhatsAppOtpService {
   private static readonly OTP_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
   private static readonly COOLDOWN_SECONDS = 60; // 60 seconds between resends
   private static readonly MAX_ATTEMPTS = 5; // Max invalid verification attempts
-  private static authTemplateMissingUntil = 0; // Cache missing mediquee_auth_otp briefly to avoid duplicate FAILED log noise
 
   /**
    * Generates a SHA-256 hash of the OTP string
@@ -84,11 +83,11 @@ export class WhatsAppOtpService {
       },
     });
 
-    // Prioritize dedicated AUTHENTICATION-category OTP template (`mediquee_auth_otp`) so OTPs
-    // bypass India's Marketing frequency caps, falling back to legacy templates only if missing/pending.
+    // Prioritize approved crisp OTP layout (`mediquee_welcome_update`) by default unless overridden
+    // via META_WA_OTP_TEMPLATE_NAME / META_WA_TEMPLATE_NAME (e.g., an approved AUTHENTICATION template).
     const configuredTemplate = (env.META_WA_OTP_TEMPLATE_NAME || env.META_WA_TEMPLATE_NAME || '').trim();
     const authLanguage = (env.META_WA_TEMPLATE_LANGUAGE || 'en').trim() || 'en';
-    const primaryTemplate = configuredTemplate || 'mediquee_auth_otp';
+    const primaryTemplate = configuredTemplate || 'mediquee_welcome_update';
 
     const sendAuthenticationTemplate = async (name: string, languageCode: string) => {
       const firstTry = await WhatsAppClient.sendTemplateMessage({
@@ -132,6 +131,27 @@ export class WhatsAppOtpService {
 
       return firstTry;
     };
+
+    const sendWelcomeUpdateOtp = () =>
+      WhatsAppClient.sendTemplateMessage({
+        recipientPhone: cleanPhone,
+        templateName: 'mediquee_welcome_update',
+        languageCode: 'en',
+        messageType: 'OTP',
+        components: [
+          {
+            type: 'body',
+            parameters: [
+              { type: 'text', text: 'Valued User' },
+              { type: 'text', text: `Verification Code (OTP): ${otpCode}` },
+              {
+                type: 'text',
+                text: 'Use this one-time password to sign in securely to MediQuee Healthcare. Valid for 5 minutes — please do not share it with anyone.',
+              },
+            ],
+          },
+        ],
+      });
 
     const sendServiceConfirmedOtp = () =>
       WhatsAppClient.sendTemplateMessage({
@@ -181,8 +201,7 @@ export class WhatsAppOtpService {
         ],
       });
 
-    const sendWelcomeFallback = async () => {
-      // Prefer approved UTILITY templates first so OTPs are not dropped by India's Marketing frequency caps
+    const sendUtilityFallback = async () => {
       const serviceRes = await sendServiceConfirmedOtp();
       if (serviceRes.success || !serviceRes.configured) {
         return serviceRes;
@@ -193,46 +212,28 @@ export class WhatsAppOtpService {
         return opRes;
       }
 
-      const welcomeRes = await WhatsAppClient.sendTemplateMessage({
+      return WhatsAppClient.sendTemplateMessage({
         recipientPhone: cleanPhone,
-        templateName: 'mediquee_welcome_update',
-        languageCode: 'en',
+        templateName: 'test_utility_template_check',
+        languageCode: 'en_US',
         messageType: 'OTP',
         components: [
           {
             type: 'body',
             parameters: [
-              { type: 'text', text: 'Valued User' },
-              { type: 'text', text: `Verification Code (OTP): ${otpCode}` },
-              { type: 'text', text: 'Use this one-time password to sign in securely to MediQuee Healthcare. Valid for 5 minutes — please do not share it with anyone.' },
+              { type: 'text', text: `! Your MediQuee login OTP is ${otpCode}` },
             ],
           },
         ],
       });
-
-      if (!welcomeRes.success && welcomeRes.configured) {
-        return WhatsAppClient.sendTemplateMessage({
-          recipientPhone: cleanPhone,
-          templateName: 'test_utility_template_check',
-          languageCode: 'en_US',
-          messageType: 'OTP',
-          components: [
-            {
-              type: 'body',
-              parameters: [
-                { type: 'text', text: `! Your MediQuee login OTP is ${otpCode}` },
-              ],
-            },
-          ],
-        });
-      }
-
-      return welcomeRes;
     };
 
     let sendResult;
     if (primaryTemplate === 'mediquee_welcome_update') {
-      sendResult = await sendWelcomeFallback();
+      sendResult = await sendWelcomeUpdateOtp();
+      if (!sendResult.success && sendResult.configured) {
+        sendResult = await sendUtilityFallback();
+      }
     } else if (primaryTemplate === 'test_utility_template_check') {
       sendResult = await WhatsAppClient.sendTemplateMessage({
         recipientPhone: cleanPhone,
@@ -256,18 +257,14 @@ export class WhatsAppOtpService {
     } else if (primaryTemplate === 'op_appointment_confirmed') {
       sendResult = await sendOpConfirmedOtp();
     } else {
-      if (!configuredTemplate && Date.now() < this.authTemplateMissingUntil) {
-        sendResult = await sendWelcomeFallback();
-      } else {
-        sendResult = await sendAuthenticationTemplate(primaryTemplate, authLanguage);
+      sendResult = await sendAuthenticationTemplate(primaryTemplate, authLanguage);
 
-        // If `mediquee_auth_otp` has not been created/approved yet in Meta Manager, fall back cleanly to UTILITY templates.
-        if (!configuredTemplate && !sendResult.success && sendResult.configured) {
-          if (/\((132001|132015)\)/.test(sendResult.error || '')) {
-            this.authTemplateMissingUntil = Date.now() + 5 * 60 * 1000;
-          }
-          sendResult = await sendWelcomeFallback();
-        }
+      // If an explicitly configured AUTHENTICATION template fails/is missing, fall back cleanly.
+      if (!sendResult.success && sendResult.configured) {
+        const welcomeRes = await sendWelcomeUpdateOtp();
+        sendResult = (welcomeRes.success || !welcomeRes.configured)
+          ? welcomeRes
+          : await sendUtilityFallback();
       }
     }
 
