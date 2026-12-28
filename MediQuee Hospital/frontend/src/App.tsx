@@ -257,29 +257,33 @@ function AnimatedRoutes() {
         {/* ── LAB ROUTES ──────────────────────────────────── */}
         <Route element={<RoleProtectedRoute allowedRoles={['lab']}><LabLayout /></RoleProtectedRoute>}>
           <Route path="/lab" element={<LabDashboard />} />
-          <Route path="/lab/reviews" element={<Reviews />} />
-          <Route path="/lab/orders" element={<LabOrders />} />
-          <Route path="/lab/order/:id" element={<LabOrderDetail />} />
-          <Route path="/lab/orders/:id" element={<LabOrderDetail />} />
-          <Route path="/lab/reports" element={<LabReports />} />
-          <Route path="/lab/payouts" element={<Payouts />} />
-          <Route path="/lab/manage-slots" element={<LabAvailability />} />
-          <Route path="/lab/upload-report" element={<UploadReport />} />
-          <Route path="/lab/report/:id" element={<ReportView />} />
-          <Route path="/lab/add-test" element={<AddTest />} />
-          <Route path="/lab/create-order" element={<CreateOrder />} />
-          <Route path="/lab/add-package" element={<TestPackages />} />
-          <Route path="/lab/packages" element={<TestPackages />} />
-          <Route path="/lab/home-collection" element={<HomeCollection />} />
-          <Route path="/lab/home-collection/create" element={<CreateHomeCollection />} />
           <Route path="/lab/profile" element={<LabProfile />} />
           <Route path="/lab/info" element={<LabInfo />} />
-          <Route path="/lab/test-catalog" element={<TestCatalog />} />
           <Route path="/lab/notifications" element={<LabNotifications />} />
           <Route path="/lab/security" element={<Security />} />
           <Route path="/lab/security/change-password" element={<ChangePassword />} />
           <Route path="/lab/security/privacy-policy" element={<PrivacyPolicy />} />
           <Route path="/lab/settings" element={<Settings />} />
+
+          {/* Operational Lab routes gated behind verified facility */}
+          <Route element={<VerifiedFacilityRoute />}>
+            <Route path="/lab/reviews" element={<Reviews />} />
+            <Route path="/lab/orders" element={<LabOrders />} />
+            <Route path="/lab/order/:id" element={<LabOrderDetail />} />
+            <Route path="/lab/orders/:id" element={<LabOrderDetail />} />
+            <Route path="/lab/reports" element={<LabReports />} />
+            <Route path="/lab/payouts" element={<Payouts />} />
+            <Route path="/lab/manage-slots" element={<LabAvailability />} />
+            <Route path="/lab/upload-report" element={<UploadReport />} />
+            <Route path="/lab/report/:id" element={<ReportView />} />
+            <Route path="/lab/add-test" element={<AddTest />} />
+            <Route path="/lab/create-order" element={<CreateOrder />} />
+            <Route path="/lab/add-package" element={<TestPackages />} />
+            <Route path="/lab/packages" element={<TestPackages />} />
+            <Route path="/lab/home-collection" element={<HomeCollection />} />
+            <Route path="/lab/home-collection/create" element={<CreateHomeCollection />} />
+            <Route path="/lab/test-catalog" element={<TestCatalog />} />
+          </Route>
         </Route>
       </Routes>
     </AnimatePresence>

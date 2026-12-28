@@ -123,7 +123,8 @@ export class HealthEducationService {
           messages,
           temperature: 0.3,
           max_tokens: 900
-        })
+        }),
+        signal: AbortSignal.timeout(20000),
       });
 
       if (!res.ok) {
@@ -183,7 +184,8 @@ export class HealthEducationService {
           messages,
           temperature: 0.3,
           max_tokens: 900
-        })
+        }),
+        signal: AbortSignal.timeout(20000),
       });
 
       if (!res.ok) {
@@ -257,7 +259,8 @@ export class HealthEducationService {
               topP: 0.8,
               maxOutputTokens: 900
             }
-          })
+          }),
+          signal: AbortSignal.timeout(20000),
         });
 
         if (res.ok) {
@@ -325,7 +328,8 @@ export class HealthEducationService {
           messages,
           temperature: 0.3,
           max_tokens: 900
-        })
+        }),
+        signal: AbortSignal.timeout(20000),
       });
 
       if (!res.ok) {

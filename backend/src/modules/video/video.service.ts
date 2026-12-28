@@ -452,6 +452,10 @@ export class VideoService {
       }
 
       case 'room_finished': {
+        // Idempotency guard: avoid double-incrementing duration on replayed room_finished webhooks
+        if (consultation.status === 'COMPLETED' && consultation.endedAt) {
+          break;
+        }
         // Finalize consultation
         let additionalSeconds = 0;
         if (consultation.startedAt && consultation.status === 'IN_PROGRESS') {

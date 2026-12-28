@@ -37,7 +37,7 @@ const Notifications: React.FC = () => {
     if (!token) return;
     try {
       await fetch(`${API_BASE_URL}/notifications/${id}/read`, {
-        method: 'POST',
+        method: 'PATCH',
         headers: { Authorization: `Bearer ${token}` }
       });
       setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));

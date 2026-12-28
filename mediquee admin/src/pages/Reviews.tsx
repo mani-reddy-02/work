@@ -107,6 +107,8 @@ export const Reviews: React.FC = () => {
         statusParam = 'PENDING';
       } else if (activeTab === 'REPORTS') {
         hasReportsParam = true;
+      } else if (activeTab === 'RESPONSES') {
+        statusParam = 'APPROVED';
       } else if (selectedStatus !== 'ALL') {
         statusParam = selectedStatus;
       }

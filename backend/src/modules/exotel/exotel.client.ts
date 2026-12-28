@@ -107,6 +107,7 @@ export class ExotelClient {
           Authorization: authHeader,
           Accept: 'application/json',
         },
+        signal: AbortSignal.timeout(10000),
       });
 
       if (callsRes.ok) {
@@ -129,6 +130,7 @@ export class ExotelClient {
           Authorization: authHeader,
           Accept: 'application/json',
         },
+        signal: AbortSignal.timeout(10000),
       });
 
       const responseText = await accRes.text();

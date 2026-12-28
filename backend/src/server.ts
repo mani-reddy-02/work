@@ -8,7 +8,7 @@ import app from './app';
 import { env } from './config/env';
 import { prisma } from './config/prisma';
 
-import { startDoctorOverrideAutoReactivationJob } from './modules/doctors/doctor-override.service';
+import { startDoctorOverrideAutoReactivationJob, stopDoctorOverrideAutoReactivationJob } from './modules/doctors/doctor-override.service';
 
 const PORT = env.PORT || 5000;
 
@@ -21,8 +21,10 @@ const startServer = async () => {
     startDoctorOverrideAutoReactivationJob();
 
     // Start background reminder & WhatsApp lifecycle drip scheduler (every 5 minutes)
-    import('./modules/notifications/reminder-scheduler').then(({ startReminderScheduler }) => {
+    let stopScheduler: (() => void) | null = null;
+    import('./modules/notifications/reminder-scheduler').then(({ startReminderScheduler, stopReminderScheduler }) => {
       startReminderScheduler();
+      stopScheduler = stopReminderScheduler;
     }).catch(console.error);
 
     const host = process.env.HOST || (env.NODE_ENV === 'production' ? '127.0.0.1' : '0.0.0.0');
@@ -34,6 +36,30 @@ const startServer = async () => {
     server.keepAliveTimeout = 65000;
     server.headersTimeout = 66000;
     server.requestTimeout = 30000;
+
+    let isShuttingDown = false;
+    const shutdown = (signal: string) => {
+      if (isShuttingDown) return;
+      isShuttingDown = true;
+      console.log(`Received ${signal}. Gracefully shutting down...`);
+      stopDoctorOverrideAutoReactivationJob();
+      stopScheduler?.();
+      server.close(async () => {
+        try {
+          await prisma.$disconnect();
+        } catch (err) {
+          console.error('Error disconnecting Prisma:', err);
+        }
+        process.exit(0);
+      });
+      setTimeout(() => {
+        console.error('Forced shutdown after 10s grace timeout.');
+        process.exit(1);
+      }, 10000).unref();
+    };
+
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+    process.on('SIGINT', () => shutdown('SIGINT'));
   } catch (error) {
     console.error('Failed to start server:', error);
     process.exit(1);

@@ -10,6 +10,7 @@ import { storageService } from '../../services/storage.service';
 import { getServerPlatformSettings } from '../admin/admin-settings.controller';
 import { checkAndExpireDoctorOverrides } from '../doctors/doctor-override.service';
 import { processAvatarUpload } from '../../utils/iconUpload';
+import { parsePrivateFileReference } from '../../utils/fileSigning';
 
 const UPLOADS_LICENSES_DIR = path.join(process.cwd(), 'uploads/licenses');
 if (!fs.existsSync(UPLOADS_LICENSES_DIR)) {
@@ -143,6 +144,17 @@ export const createStaff = async (req: Request, res: Response, next: NextFunctio
 
     const resolvedAvatar = await processAvatarUpload(avatar);
 
+    // Validate licenseDocumentUrl cannot reference another hospital's private document
+    if (typeof licenseDocumentUrl === 'string' && licenseDocumentUrl.trim()) {
+      const parsedRef = parsePrivateFileReference(licenseDocumentUrl.trim());
+      if (parsedRef && (parsedRef.bucket !== 'licenses' || !parsedRef.fileName.startsWith(`doctor-license-${hospitalId}-`))) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_DOCUMENT_URL', message: 'Please upload the license document using this hospital account.' },
+        });
+      }
+    }
+
     const user = await prisma.user.create({
       data: {
         name,
@@ -253,6 +265,32 @@ export const updateStaff = async (req: Request, res: Response, next: NextFunctio
       }
     }
 
+    // Validate licenseDocumentUrl cannot reference another hospital's private document
+    if (
+      typeof licenseDocumentUrl === 'string' &&
+      licenseDocumentUrl.trim() &&
+      licenseDocumentUrl.trim() !== targetUser.licenseDocumentUrl
+    ) {
+      const parsedRef = parsePrivateFileReference(licenseDocumentUrl.trim());
+      if (parsedRef && (parsedRef.bucket !== 'licenses' || !parsedRef.fileName.startsWith(`doctor-license-${hospitalId}-`))) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_DOCUMENT_URL', message: 'Please upload the license document using this hospital account.' },
+        });
+      }
+    }
+
+    // Prevent bypassing Super Admin doctor approval gate by toggling active=true on an inactive doctor
+    if (active === true && targetUser.role === Role.DOCTOR && !targetUser.active) {
+      const settings = await getServerPlatformSettings();
+      if (settings.requireDoctorVerification) {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Doctors require Super Admin verification before activation.' },
+        });
+      }
+    }
+
     const resolvedAvatar = await processAvatarUpload(avatar);
 
     const updated = await prisma.user.update({
@@ -357,8 +395,9 @@ export const uploadStaffLicense = async (req: Request, res: Response, next: Next
       });
     }
 
-    // Discard client-provided base filename and generate a cryptographically random filename
-    const safeFileName = `doctor-license-${crypto.randomUUID()}${ext}`;
+    // Discard client-provided base filename and scope filename to this hospital + random UUID
+    const uploadHospitalId = req.user?.hospitalId || 'shared';
+    const safeFileName = `doctor-license-${uploadHospitalId}-${crypto.randomUUID()}${ext}`;
     const uploadResult = await storageService.uploadFile('licenses', safeFileName, fileBuffer, mimeType);
 
     res.status(201).json({

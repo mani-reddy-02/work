@@ -52,10 +52,16 @@ export function useQueueStateMachine(departmentId?: string) {
 
     try {
       setError(null);
-      await receptionistApi.updateQueueStatus(id, newStatus);
-      // In a real app with WebSockets, we might just wait for the broadcast.
-      // Or optimistically update:
-      // setQueue(prev => prev.map(q => q.id === id ? { ...q, status: newStatus } : q));
+      const previousQueue = queue;
+      // Optimistically update queue status immediately and re-sync from server
+      setQueue(prev => prev.map(q => q.id === id ? { ...q, status: newStatus } : q));
+      try {
+        await receptionistApi.updateQueueStatus(id, newStatus);
+        await fetchQueue();
+      } catch (apiErr) {
+        setQueue(previousQueue);
+        throw apiErr;
+      }
     } catch (err: any) {
       setError(err.message || 'Failed to update status');
       throw err;

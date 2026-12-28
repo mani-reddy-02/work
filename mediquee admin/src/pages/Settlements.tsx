@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import DataTable, { Column } from '../components/ui/DataTable';
 import StatusBadge from '../components/ui/StatusBadge';
 import { formatCurrency } from '../utils/finance';
+import { resolveFileUrl } from '../utils/fileUtils';
 import { 
   Building2, 
   FlaskConical, 
@@ -374,7 +375,7 @@ const Settlements: React.FC = () => {
       accessor: (p) => (
         p.paymentProofUrl ? (
           <a
-            href={p.paymentProofUrl}
+            href={resolveFileUrl(p.paymentProofUrl)}
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}

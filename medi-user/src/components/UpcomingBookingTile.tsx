@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Calendar, Video, TestTube, Activity, HeartPulse } from 'lucide-react';
+import { API_BASE_URL } from '../lib/apiConfig';
 
 interface UpcomingBooking {
   bookingId: string;
@@ -33,7 +34,7 @@ const UpcomingBookingTile = ({ onLoad }: UpcomingBookingTileProps) => {
           return;
         }
 
-        const res = await fetch('/api/v1/user/bookings/upcoming', {
+        const res = await fetch(`${API_BASE_URL}/user/bookings/upcoming`, {
           headers: {
             'Authorization': `Bearer ${token}`
           }

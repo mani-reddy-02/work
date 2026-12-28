@@ -421,7 +421,7 @@ const Labs: React.FC = () => {
                     <option value="Tirupati">Tirupati</option>
                     <option value="Chennai">Chennai</option>
                     <option value="Bangalore">Bangalore</option>
-                    <option value="adoni">Adoni</option>
+                    <option value="Adoni">Adoni</option>
                   </select>
                 </div>
                 

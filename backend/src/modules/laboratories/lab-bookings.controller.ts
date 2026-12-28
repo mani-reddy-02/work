@@ -8,21 +8,32 @@ import bcrypt from 'bcryptjs';
 import { sendNotification } from '../notifications/notifications.service';
 import { LabBookingType, LabBookingStatus, Role } from '@prisma/client';
 import { storageService } from '../../services/storage.service';
-import { validateUploadedDocument } from '../../utils/fileSigning';
+import { parsePrivateFileReference, validateUploadedDocument } from '../../utils/fileSigning';
 import { maskPhoneNumber } from '../../utils/phoneCrypto';
 import { buildInitialBookingFinancials, isPayAtHospitalMethod } from '../../utils/paymentMode';
 
 export const createLabBooking = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const hospitalId = req.body.hospitalId || req.body.laboratoryId || (req as any).user?.hospitalId;
     const currentUser = (req as any).user;
     const userRole = currentUser?.role;
+    const isSuperAdmin = userRole === Role.SUPER_ADMIN;
     const isStaff = userRole === Role.HOSPITAL_ADMIN ||
       userRole === Role.RECEPTIONIST ||
-      userRole === Role.SUPER_ADMIN ||
+      isSuperAdmin ||
       userRole === Role.LAB_ADMIN ||
       userRole === 'HOSPITAL' ||
       userRole === 'LAB_ADMIN';
+
+    const requestedHospitalId = req.body.hospitalId || req.body.laboratoryId;
+    if (isStaff && !isSuperAdmin && requestedHospitalId && currentUser?.hospitalId && requestedHospitalId !== currentUser.hospitalId) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'Cannot create lab bookings for another hospital.' },
+      });
+    }
+    const hospitalId = (isStaff && !isSuperAdmin)
+      ? currentUser?.hospitalId
+      : (requestedHospitalId || currentUser?.hospitalId);
 
     let patientId: string | undefined;
 
@@ -219,7 +230,13 @@ export const createLabBooking = async (req: Request, res: Response, next: NextFu
         }
       }
 
-      const hospitalConfig = await tx.hospital.findUnique({ where: { id: hospitalId }, select: { hospitalShare: true } });
+      const hospitalConfig = await tx.hospital.findUnique({ where: { id: hospitalId }, select: { hospitalShare: true, verificationStatus: true } });
+      if (!hospitalConfig) {
+        throw new Error('NOT_FOUND: Selected hospital/laboratory not found.');
+      }
+      if (hospitalConfig.verificationStatus !== 'APPROVED' && hospitalConfig.verificationStatus !== 'VERIFIED' && !isSuperAdmin) {
+        throw new Error('FORBIDDEN: Bookings are only allowed for verified hospitals and laboratories.');
+      }
       const hospitalSharePct = hospitalConfig?.hospitalShare ?? 80.0;
       const financials = buildInitialBookingFinancials({
         grossAmount: totalAmount,
@@ -255,7 +272,7 @@ export const createLabBooking = async (req: Request, res: Response, next: NextFu
         },
         include: {
           items: { include: { labTest: { include: { platformTest: true } } } },
-          patient: true
+          patient: { select: { id: true, name: true, email: true, phone: true, dob: true, gender: true, avatar: true, address: true } }
         }
       });
 
@@ -649,7 +666,7 @@ export const updateLabBookingStatus = async (req: Request, res: Response, next: 
     const booking = await prisma.labBooking.findUnique({
       where: { id: id as string },
       include: {
-        patient: true,
+        patient: { select: { id: true, name: true, email: true, phone: true, dob: true, gender: true, avatar: true, address: true } },
         hospital: true,
         items: { include: { labTest: { include: { platformTest: true } } } }
       }
@@ -772,6 +789,13 @@ export const updateLabBookingStatus = async (req: Request, res: Response, next: 
           error: { code: 'INVALID_REPORT_URL', message: 'Report URL must use http(s) or a relative upload path.' },
         });
       }
+      // Block attaching foreign private file references (signed-URL oracle)
+      if (rawReportUrl !== booking.reportUrl && parsePrivateFileReference(rawReportUrl)) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_REPORT_URL', message: 'Please upload the report file directly via reportData instead of referencing an existing private path.' },
+        });
+      }
       uploadedFileUrl = rawReportUrl;
       data.reportUrl = rawReportUrl;
       data.reportUploadedAt = new Date();
@@ -792,7 +816,7 @@ export const updateLabBookingStatus = async (req: Request, res: Response, next: 
       where: { id: id as string },
       data,
       include: {
-        patient: true,
+        patient: { select: { id: true, name: true, email: true, phone: true, dob: true, gender: true, avatar: true, address: true } },
         hospital: true,
         items: { include: { labTest: { include: { platformTest: true } } } }
       }
@@ -1062,11 +1086,22 @@ export const cancelLabBooking = async (req: Request, res: Response, next: NextFu
   try {
     const { id } = req.params;
     const userId = (req as any).user?.id;
+    const userRole = (req as any).user?.role;
     const hospitalId = (req as any).user?.hospitalId;
+    const isSuperAdmin = userRole === Role.SUPER_ADMIN;
+    const isAllowedLabStaff =
+      userRole === Role.HOSPITAL_ADMIN ||
+      userRole === Role.LAB_ADMIN ||
+      userRole === Role.RECEPTIONIST;
 
     const where: any = { id: id as string };
-    if (hospitalId) where.hospitalId = hospitalId;
-    else if (userId) where.patientId = userId;
+    if (!isSuperAdmin) {
+      if (hospitalId && isAllowedLabStaff) where.hospitalId = hospitalId;
+      else if (userId) where.patientId = userId;
+      else {
+        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Not authorized to cancel this lab booking' } });
+      }
+    }
 
     const booking = await prisma.labBooking.findFirst({ where });
     if (!booking) {
@@ -1075,6 +1110,9 @@ export const cancelLabBooking = async (req: Request, res: Response, next: NextFu
 
     if (booking.status === 'CANCELLED') {
       return res.status(400).json({ success: false, error: { code: 'ALREADY_CANCELLED', message: 'Booking is already cancelled' } });
+    }
+    if (booking.status === 'COMPLETED') {
+      return res.status(400).json({ success: false, error: { code: 'INVALID_STATUS', message: 'Completed bookings cannot be cancelled' } });
     }
 
     const updated = await prisma.labBooking.update({

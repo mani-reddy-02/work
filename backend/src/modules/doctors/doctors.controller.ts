@@ -82,8 +82,8 @@ export const getDoctors = async (req: Request, res: Response, next: NextFunction
       ]
     };
 
-    const departmentName = typeof req.query.departmentName === 'string' 
-      ? req.query.departmentName.trim() 
+    const departmentName = typeof req.query.departmentName === 'string'
+      ? req.query.departmentName.trim()
       : (typeof req.query.department === 'string' ? req.query.department.trim() : '');
 
     if (hospitalId) {
@@ -160,7 +160,6 @@ export const getDoctors = async (req: Request, res: Response, next: NextFunction
         gender: true,
         bio: true,
         licenseNumber: true,
-        licenseDocumentUrl: true,
         rating: true,
         reviewCount: true,
         hospitalId: true,
@@ -226,7 +225,6 @@ export const getDoctors = async (req: Request, res: Response, next: NextFunction
         department: doc.department?.name || 'Not assigned',
         bio: doc.bio || undefined,
         licenseNumber: doc.licenseNumber || undefined,
-        licenseDocumentUrl: doc.licenseDocumentUrl || undefined,
         consultationFee: doc.consultationFee ?? undefined,
         consultInfo: doc.bio || `Specialist in ${doc.department?.name || 'their field'} with extensive clinical experience in patient diagnostics and treatment.`,
         fees: doc.consultationFee ? `₹${doc.consultationFee}` : 'Not specified',
@@ -283,7 +281,6 @@ export const getDoctorById = async (req: Request, res: Response, next: NextFunct
         gender: true,
         bio: true,
         licenseNumber: true,
-        licenseDocumentUrl: true,
         rating: true,
         reviewCount: true,
         hospitalId: true,
@@ -351,7 +348,6 @@ export const getDoctorById = async (req: Request, res: Response, next: NextFunct
         department: doctor.department?.name || 'Not assigned',
         bio: doctor.bio || undefined,
         licenseNumber: doctor.licenseNumber || undefined,
-        licenseDocumentUrl: doctor.licenseDocumentUrl || undefined,
         consultationFee: doctor.consultationFee ?? undefined,
         doctorSchedules: doctor.doctorSchedules,
         consultInfo: doctor.bio || `Specialist in ${doctor.department?.name || 'their field'} with extensive clinical experience in patient diagnostics and treatment.`,
@@ -403,9 +399,9 @@ export const getDoctorAvailability = async (req: Request, res: Response, next: N
 
     const endOfDay = new Date(targetDate);
     endOfDay.setHours(23, 59, 59, 999);
-    
+
     const dayName = targetDate.toLocaleDateString('en-US', { weekday: 'long' });
-    
+
     // Fetch Doctor Schedule
     const schedule = await prisma.doctorSchedule.findFirst({
       where: {
@@ -413,7 +409,7 @@ export const getDoctorAvailability = async (req: Request, res: Response, next: N
         dayOfWeek: { equals: dayName, mode: 'insensitive' }
       }
     });
-    
+
     if (!schedule || !schedule.isAvailable) {
       return res.json({
         success: true,
@@ -428,20 +424,20 @@ export const getDoctorAvailability = async (req: Request, res: Response, next: N
         }
       });
     }
-    
+
     const isVideoReq = opType === 'VIDEO' || opType === 'VIDEO CONSULTATION' || opType === 'VIDEO_CONSULTATION';
     const startBound = isVideoReq && schedule.videoStartTime ? schedule.videoStartTime : schedule.startTime;
     const endBound = isVideoReq && schedule.videoEndTime ? schedule.videoEndTime : schedule.endTime;
-    
+
     // Generate slots
     const allSlots: string[] = [];
     const slotDuration = schedule.slotDurationMinutes || 30; // fallback to 30 min if not set
-    
+
     const [startH, startM] = startBound.split(':').map(Number);
     const [endH, endM] = endBound.split(':').map(Number);
     let currentMinutes = startH * 60 + startM;
     const endMinutes = endH * 60 + endM;
-    
+
     while (currentMinutes + slotDuration <= endMinutes) {
       const h = Math.floor(currentMinutes / 60);
       const m = currentMinutes % 60;
@@ -449,7 +445,7 @@ export const getDoctorAvailability = async (req: Request, res: Response, next: N
       const displayH = h % 12 === 0 ? 12 : h % 12;
       const displayM = m.toString().padStart(2, '0');
       const displayHStr = displayH.toString().padStart(2, '0');
-      
+
       allSlots.push(`${displayHStr}:${displayM} ${period}`);
       currentMinutes += slotDuration;
     }
@@ -490,7 +486,7 @@ export const getDoctorAvailability = async (req: Request, res: Response, next: N
     const now = new Date();
     const isToday = targetDate.toDateString() === now.toDateString();
     let currentKolkataTimeInMinutes = 0;
-    
+
     if (isToday) {
       const kolkataTime = new Intl.DateTimeFormat('en-US', {
         timeZone: 'Asia/Kolkata',
@@ -617,7 +613,7 @@ export const updateDoctorActiveStatus = async (req: Request, res: Response, next
 
     res.json({
       success: true,
-      message: active === false 
+      message: active === false
         ? `Doctor set to inactive until ${statusSummary.reactivateAtTime || statusSummary.inactiveUntil}`
         : 'Doctor reactivated successfully',
       data: statusSummary

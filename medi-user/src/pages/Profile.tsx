@@ -120,7 +120,12 @@ const Profile = () => {
         <div className="relative z-10 w-full max-w-5xl mx-auto">
           <div className="flex items-center justify-between mb-1">
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">My Profile</h1>
-            <button className="p-2 hover:bg-white/20 bg-white/10 rounded-full transition-colors backdrop-blur-sm cursor-pointer">
+            <button
+              type="button"
+              onClick={() => navigate('/profile/preferences')}
+              aria-label="Language and appearance settings"
+              className="p-2 hover:bg-white/20 bg-white/10 rounded-full transition-colors backdrop-blur-sm cursor-pointer"
+            >
               <Settings className="w-5 h-5" />
             </button>
           </div>

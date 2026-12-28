@@ -69,6 +69,14 @@ class StorageService {
         if (error) {
           console.error(`[StorageService] Supabase upload error in bucket "${bucket}":`, error.message);
         } else if (data) {
+          // Remove redundant local disk copy once persisted to Supabase Storage (prevents unbounded disk growth)
+          try {
+            if (fs.existsSync(localFilePath)) {
+              fs.unlinkSync(localFilePath);
+            }
+          } catch {
+            // Best-effort cleanup
+          }
           if (isPrivateBucket) {
             return {
               fileUrl: `/uploads/${bucket}/${safeFileName}`,

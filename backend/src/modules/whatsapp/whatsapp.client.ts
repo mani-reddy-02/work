@@ -141,6 +141,7 @@ export class WhatsAppClient {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(15000),
         });
 
         const resData = (await response.json()) as any;

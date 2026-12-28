@@ -54,6 +54,13 @@ export function startDoctorOverrideAutoReactivationJob() {
   checkAndExpireDoctorOverrides();
 }
 
+export function stopDoctorOverrideAutoReactivationJob() {
+  if (autoExpireInterval) {
+    clearInterval(autoExpireInterval);
+    autoExpireInterval = null;
+  }
+}
+
 export interface DoctorStatusSummary {
   doctorId: string;
   doctorName: string;

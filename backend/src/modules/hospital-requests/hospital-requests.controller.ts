@@ -364,19 +364,17 @@ export const getMyRequests = async (req: Request, res: Response, next: NextFunct
 
     if (isDoctor) {
       const doctorId = req.user?.id;
-      const doctorName = req.user?.name;
 
-      // Doctors only see marketing requests they specifically submitted, matching by doctorId or doctorName
-      const marketingRequests = await prisma.marketingRequest.findMany({
-        where: {
-          hospitalId,
-          OR: [
-            ...(doctorId ? [{ doctorId }] : []),
-            ...(doctorName ? [{ doctorName: { equals: doctorName, mode: 'insensitive' as const } }] : []),
-          ],
-        },
-        orderBy: { createdAt: 'desc' },
-      });
+      // Doctors strictly see only marketing requests submitted under their authenticated doctorId
+      const marketingRequests = doctorId
+        ? await prisma.marketingRequest.findMany({
+            where: {
+              hospitalId,
+              doctorId,
+            },
+            orderBy: { createdAt: 'desc' },
+          })
+        : [];
 
       return res.status(200).json({
         success: true,

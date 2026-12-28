@@ -6,6 +6,9 @@ import { maskPhoneNumber } from '../../utils/phoneCrypto';
 export const getPublicHospitals = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const hospitals = await prisma.hospital.findMany({
+      where: {
+        verificationStatus: { in: ['APPROVED', 'VERIFIED'] },
+      },
       select: {
         id: true,
         name: true,
@@ -42,6 +45,10 @@ export const getPublicHospitals = async (req: Request, res: Response, next: Next
 export const getPublicDepartments = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const departments = await prisma.department.findMany({
+      where: {
+        isActive: true,
+        hospital: { verificationStatus: { in: ['APPROVED', 'VERIFIED'] } },
+      },
       select: {
         id: true,
         name: true,
@@ -66,6 +73,7 @@ export const getPublicDoctors = async (req: Request, res: Response, next: NextFu
       where: {
         role: Role.DOCTOR,
         active: true,
+        hospital: { verificationStatus: { in: ['APPROVED', 'VERIFIED'] } },
       },
       select: {
         id: true,

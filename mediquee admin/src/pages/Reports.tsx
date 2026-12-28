@@ -125,7 +125,11 @@ const Reports: React.FC = () => {
           <p className="text-sm text-slate-500">Comprehensive insights and active camp requests management.</p>
         </div>
         <div className="flex items-center gap-3">
-          <button className="flex items-center gap-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="flex items-center gap-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+          >
             <Download size={16} />
             Export PDF
           </button>

@@ -501,7 +501,7 @@ const SettlementDetails: React.FC = () => {
 
               <div className="pt-3 border-t border-slate-100">
                 <button
-                  onClick={() => navigate(`/admin/hospitals/${settlement.partnerId}`)}
+                  onClick={() => navigate(settlement.partnerType === 'LABORATORY' ? `/admin/labs/${settlement.partnerId}` : `/admin/hospitals/${settlement.partnerId}`)}
                   className="w-full py-2 bg-slate-50 hover:bg-slate-100 text-blue-600 text-xs font-semibold rounded-lg border border-slate-200 transition-colors inline-flex items-center justify-center gap-1.5"
                 >
                   View Facility Profile

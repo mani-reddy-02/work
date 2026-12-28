@@ -55,7 +55,7 @@ const HomePosters: React.FC = () => {
 
   const handleToggleStatus = async (id: string, currentStatus: boolean) => {
     try {
-      await fetch(`${API_BASE_URL}/home-posters/admin/${id}/status`, {
+      const res = await fetch(`${API_BASE_URL}/home-posters/admin/${id}/status`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -63,22 +63,30 @@ const HomePosters: React.FC = () => {
         },
         body: JSON.stringify({ isActive: !currentStatus })
       });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.message || 'Failed to update poster status');
+      }
       fetchPosters();
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      alert(e?.message || 'Failed to update poster status');
     }
   };
 
   const handleDelete = async (id: string) => {
     if (!window.confirm('Are you sure you want to delete this poster?')) return;
     try {
-      await fetch(`${API_BASE_URL}/home-posters/admin/${id}`, {
+      const res = await fetch(`${API_BASE_URL}/home-posters/admin/${id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
       });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.message || 'Failed to delete poster');
+      }
       fetchPosters();
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      alert(e?.message || 'Failed to delete poster');
     }
   };
 
@@ -90,7 +98,7 @@ const HomePosters: React.FC = () => {
         : `${API_BASE_URL}/home-posters/admin`;
       const method = isEdit ? 'PATCH' : 'POST';
       
-      await fetch(url, {
+      const res = await fetch(url, {
         method,
         headers: {
           'Content-Type': 'application/json',
@@ -98,10 +106,14 @@ const HomePosters: React.FC = () => {
         },
         body: JSON.stringify(formData)
       });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.message || 'Failed to save poster');
+      }
       setIsModalOpen(false);
       fetchPosters();
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to save poster');
     }
   };
 

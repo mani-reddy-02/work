@@ -88,13 +88,17 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       // If hospital is not approved yet (e.g. PENDING)
       const isApproved = vStatus === 'APPROVED' || vStatus === 'VERIFIED';
       if (!isApproved) {
-        const path = (req.originalUrl || req.url || '').toLowerCase();
-        const isSelfProfileOrDashboard = 
+        // Match strictly on pathname (ignoring query string) to prevent ?_=/users/me bypass
+        const rawPath = `${req.baseUrl || ''}${req.path || ''}`.replace(/\/+$/, '').toLowerCase();
+        const strippedPath = rawPath.replace(/^\/(?:api\/v1|v1|api)(?=\/|$)/, '') || '/';
+        const isSelfProfileOrDashboard =
           req.method === 'GET' && (
-            path.includes('/users/me') || 
-            path.includes('/hospital/dashboard') ||
-            path.includes('/notifications') ||
-            path.includes('/hospital-profile')
+            strippedPath === '/users/me' ||
+            strippedPath === '/auth/me' ||
+            strippedPath.startsWith('/hospital/dashboard') ||
+            strippedPath.startsWith('/notifications') ||
+            strippedPath.startsWith('/hospital/profile') ||
+            strippedPath.startsWith('/hospital-profile')
           );
 
         const isAdmin = userRoleStr === 'HOSPITAL_ADMIN' || userRoleStr === 'LAB_ADMIN';

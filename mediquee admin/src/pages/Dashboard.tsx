@@ -385,10 +385,10 @@ const Dashboard: React.FC = () => {
           <Link to="/admin/doctors" className="block hover:scale-[1.02] transition-transform">
             <KpiCard title="Total Doctors" value={analytics.overview.totalDoctors.toLocaleString()} icon={Stethoscope} iconColor="text-emerald-600" iconBg="bg-emerald-50" subtitle={`${analytics.overview.activeDoctors} Active`} />
           </Link>
-          <Link to="/admin/services/home-nursing" className="block hover:scale-[1.02] transition-transform">
+          <Link to="/admin/nurses" className="block hover:scale-[1.02] transition-transform">
             <KpiCard title="Total Nurses" value={analytics.overview.totalNurses.toLocaleString()} icon={HeartPulse} iconColor="text-rose-600" iconBg="bg-rose-50" subtitle="Registered staff" />
           </Link>
-          <Link to="/admin/hospitals" className="block hover:scale-[1.02] transition-transform">
+          <Link to="/admin/receptionists" className="block hover:scale-[1.02] transition-transform">
             <KpiCard title="Total Receptionist" value={analytics.overview.totalReceptionists.toLocaleString()} icon={UserCheck} iconColor="text-amber-600" iconBg="bg-amber-50" subtitle="Front desk staff" />
           </Link>
         </div>
@@ -410,7 +410,7 @@ const Dashboard: React.FC = () => {
           <Link to="/admin/services/home-nursing" className="block hover:scale-[1.02] transition-transform">
             <KpiCard title="Total Home Nursing" value={analytics.overview.totalHomeNursingRequests.toLocaleString()} icon={HeartHandshake} iconColor="text-rose-600" iconBg="bg-rose-50" subtitle="Attendant requests" />
           </Link>
-          <Link to="/admin/reports" className="block hover:scale-[1.02] transition-transform">
+          <Link to="/admin/insurance" className="block hover:scale-[1.02] transition-transform">
             <KpiCard title="Total Insurances" value={analytics.overview.totalInsurances.toLocaleString()} icon={Shield} iconColor="text-blue-600" iconBg="bg-blue-50" subtitle="Active plans" />
           </Link>
         </div>

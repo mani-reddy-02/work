@@ -47,16 +47,21 @@ export const addHospitalLabTestsBatch = async (req: Request, res: Response, next
     const results = [];
     for (const item of payload) {
       const { platformTestId, price, tatHours, isHomeCollectionAvailable, homeCollectionFee } = item;
-      
+      const numPrice = Number(price);
+      const numHomeFee = Number(homeCollectionFee || 0);
+      if (!Number.isFinite(numPrice) || numPrice < 0 || !Number.isFinite(numHomeFee) || numHomeFee < 0) {
+        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Test price and home collection fee must be non-negative numbers.' } });
+      }
+
       const platformTest = await prisma.platformLabTest.findUnique({ where: { id: platformTestId } });
       if (!platformTest) {
         return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: `Platform test ${platformTestId} not found` } });
       }
 
       if (isHomeCollectionAvailable && !platformTest.canBeCollectedAtHome) {
-        return res.status(400).json({ 
-          success: false, 
-          error: { code: 'BAD_REQUEST', message: `Test [${platformTest.name}] requires hospital diagnostic equipment and cannot be collected at home.` } 
+        return res.status(400).json({
+          success: false,
+          error: { code: 'BAD_REQUEST', message: `Test [${platformTest.name}] requires hospital diagnostic equipment and cannot be collected at home.` }
         });
       }
 
@@ -105,6 +110,12 @@ export const updateHospitalLabTest = async (req: Request, res: Response, next: N
 
     const testId = String(req.params.id);
     const { price, tatHours, isHomeCollectionAvailable, homeCollectionFee, isActive } = req.body;
+    if (price !== undefined && (!Number.isFinite(Number(price)) || Number(price) < 0)) {
+      return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Test price must be a non-negative number.' } });
+    }
+    if (homeCollectionFee !== undefined && (!Number.isFinite(Number(homeCollectionFee)) || Number(homeCollectionFee) < 0)) {
+      return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Home collection fee must be a non-negative number.' } });
+    }
 
     const existing = await prisma.labTest.findFirst({
       where: { id: testId, hospitalId },
@@ -116,9 +127,9 @@ export const updateHospitalLabTest = async (req: Request, res: Response, next: N
     }
 
     if (isHomeCollectionAvailable && !existing.platformTest.canBeCollectedAtHome) {
-      return res.status(400).json({ 
-        success: false, 
-        error: { code: 'BAD_REQUEST', message: `Test [${existing.platformTest.name}] requires hospital diagnostic equipment and cannot be collected at home.` } 
+      return res.status(400).json({
+        success: false,
+        error: { code: 'BAD_REQUEST', message: `Test [${existing.platformTest.name}] requires hospital diagnostic equipment and cannot be collected at home.` }
       });
     }
 
@@ -165,9 +176,12 @@ export const createHospitalLabPackage = async (req: Request, res: Response, next
     }
 
     const { name, tests, originalPrice, packagePrice } = req.body;
-    
-    if (!name || !tests || !packagePrice) {
+
+    if (!name || !tests || packagePrice === undefined || packagePrice === null) {
       return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Name, tests, and packagePrice are required' } });
+    }
+    if (!Number.isFinite(Number(packagePrice)) || Number(packagePrice) < 0 || (originalPrice !== undefined && (!Number.isFinite(Number(originalPrice)) || Number(originalPrice) < 0))) {
+      return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Package prices must be non-negative numbers.' } });
     }
 
     const newPackage = await prisma.labPackage.create({
@@ -192,6 +206,12 @@ export const updateHospitalLabPackage = async (req: Request, res: Response, next
     const hospitalId = (req as any).user?.hospitalId;
     const id = req.params.id as string;
     const { name, tests, originalPrice, packagePrice, status } = req.body;
+    if (packagePrice !== undefined && (!Number.isFinite(Number(packagePrice)) || Number(packagePrice) < 0)) {
+      return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Package price must be a non-negative number.' } });
+    }
+    if (originalPrice !== undefined && (!Number.isFinite(Number(originalPrice)) || Number(originalPrice) < 0)) {
+      return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Original price must be a non-negative number.' } });
+    }
 
     const existing = await prisma.labPackage.findFirst({
       where: { id, hospitalId }

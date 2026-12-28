@@ -175,12 +175,15 @@ export const forgotPasswordSendOtp = async (req: Request, res: Response, next: N
       data: result,
     });
   } catch (error: any) {
+    // Return uniform status/message to prevent account enumeration
     const isNotFound = error.message?.includes('No user account found') || error.message?.includes('No active account found');
-    res.status(isNotFound ? 404 : 400).json({
+    res.status(400).json({
       success: false,
       error: {
-        code: isNotFound ? 'USER_NOT_FOUND' : 'FORGOT_PASSWORD_OTP_FAILED',
-        message: error.message || 'Failed to dispatch OTP for password recovery',
+        code: 'FORGOT_PASSWORD_OTP_FAILED',
+        message: isNotFound
+          ? 'If a matching active account exists, an OTP has been dispatched to its registered WhatsApp number.'
+          : (error.message || 'Failed to dispatch OTP for password recovery'),
       },
     });
   }

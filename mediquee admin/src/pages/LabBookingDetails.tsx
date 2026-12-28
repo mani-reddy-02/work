@@ -107,7 +107,7 @@ const LabBookingDetails: React.FC = () => {
     booking.financialBreakdown?.labShareRate 
     ?? booking.hospital?.hospitalShare 
     ?? booking.hospitalSharePercentage 
-    ?? 20
+    ?? 80
   );
   const adminCommissionRate = Number(
     booking.financialBreakdown?.adminCommissionRate 

@@ -92,7 +92,7 @@ export async function reverseGeocodeCoords(
 ): Promise<{ label: string; city: string | null; locality: string | null; state: string | null }> {
   // 1. Query authoritative backend reverse-geocoding service (supports Nominatim with proper User-Agent)
   try {
-    const res = await fetch(`${API_BASE_URL}/api/v1/public/reverse-geocode?lat=${lat}&lng=${lng}`);
+    const res = await fetch(`${API_BASE_URL}/public/reverse-geocode?lat=${lat}&lng=${lng}`);
     if (res.ok) {
       const json = await res.json();
       if (json.success && json.data && json.data.label) {

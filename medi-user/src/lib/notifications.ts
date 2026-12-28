@@ -17,6 +17,7 @@ let backendUnreadCount = 0;
 let listeners = new Set<() => void>();
 let isInitialized = false;
 let sseConnection: EventSource | null = null;
+let sseReconnectTimer: number | null = null;
 
 const getAuthHeaders = (): Record<string, string> => {
   const token = localStorage.getItem('mediquee_token');
@@ -26,6 +27,7 @@ const getAuthHeaders = (): Record<string, string> => {
 const notifyListeners = () => listeners.forEach(l => l());
 
 const fetchNotifications = async () => {
+  if (!localStorage.getItem('mediquee_token')) return;
   try {
     const res = await fetch(`${API_BASE_URL}/notifications`, {
       headers: getAuthHeaders()
@@ -79,7 +81,7 @@ const initSSE = async () => {
         return;
       }
       if (data.type === 'ping') return;
-      
+
       const incomingNotif = data.notification || (data.id && data.title ? data : null);
       if (incomingNotif) {
         if (!globalNotifications.some(n => n.id === incomingNotif.id)) {
@@ -96,12 +98,21 @@ const initSSE = async () => {
   sseConnection.onerror = () => {
     sseConnection?.close();
     sseConnection = null;
-    // Reconnect after a delay
-    setTimeout(initSSE, 5000);
+    if (!isInitialized || !localStorage.getItem('mediquee_token')) return;
+    if (sseReconnectTimer !== null) {
+      window.clearTimeout(sseReconnectTimer);
+    }
+    sseReconnectTimer = window.setTimeout(() => {
+      sseReconnectTimer = null;
+      if (isInitialized && localStorage.getItem('mediquee_token')) {
+        initSSE();
+      }
+    }, 5000);
   };
 };
 
 export const initializeNotifications = () => {
+  if (!localStorage.getItem('mediquee_token')) return;
   if (isInitialized) return;
   isInitialized = true;
   fetchNotifications();
@@ -112,6 +123,10 @@ export const clearNotifications = () => {
   globalNotifications = [];
   backendUnreadCount = 0;
   isInitialized = false;
+  if (sseReconnectTimer !== null) {
+    window.clearTimeout(sseReconnectTimer);
+    sseReconnectTimer = null;
+  }
   if (sseConnection) {
     sseConnection.close();
     sseConnection = null;
@@ -135,7 +150,7 @@ export const useNotifications = () => {
 
   const markAsRead = async (id: string) => {
     const wasUnread = !globalNotifications.find(n => n.id === id)?.read;
-    globalNotifications = globalNotifications.map(n => 
+    globalNotifications = globalNotifications.map(n =>
       n.id === id ? { ...n, read: true } : n
     );
     if (wasUnread) {
@@ -193,8 +208,8 @@ export const useNotifications = () => {
   };
 
   // Use backend unread count, fallback to local calculation if not yet loaded via SSE
-  const unreadCount = backendUnreadCount > 0 
-    ? backendUnreadCount 
+  const unreadCount = backendUnreadCount > 0
+    ? backendUnreadCount
     : globalNotifications.filter(n => !n.read).length;
 
   return {

@@ -245,7 +245,7 @@ const Insurance: React.FC = () => {
     if (!token) return;
     try {
       await fetch(`${API_BASE_URL}/notifications/${id}/read`, {
-        method: 'POST',
+        method: 'PATCH',
         headers: { Authorization: `Bearer ${token}` },
       });
       setLogs((prev) => prev.map((l) => (l.id === id ? { ...l, read: true } : l)));

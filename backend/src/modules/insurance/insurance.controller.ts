@@ -139,6 +139,14 @@ export const getInsuranceById = async (req: Request, res: Response, next: NextFu
       });
     }
 
+    const isAdminRoute = (req.originalUrl || '').includes('/admin');
+    if (!isAdminRoute && !insurance.isActive) {
+      return res.status(404).json({
+        success: false,
+        message: 'Insurance record not found',
+      });
+    }
+
     res.json({
       success: true,
       data: insurance,

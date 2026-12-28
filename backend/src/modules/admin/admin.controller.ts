@@ -1463,7 +1463,8 @@ export const getUserById = async (req: Request, res: Response, next: NextFunctio
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    res.json({ success: true, data: user });
+    const { passwordHash: _passwordHash, ...safeUser } = user;
+    res.json({ success: true, data: safeUser });
   } catch (error) {
     next(error);
   }
@@ -2749,10 +2750,12 @@ export const updateVerificationStatus = async (req: Request, res: Response, next
       }
     } else if (type === 'doctor') {
       const active = status === 'APPROVED';
-      updatedRecord = await prisma.user.update({
+      const updatedDoctor = await prisma.user.update({
         where: { id: String(id) },
         data: { active }
       });
+      const { passwordHash: _doctorPasswordHash, ...safeDoctor } = updatedDoctor;
+      updatedRecord = safeDoctor;
     } else {
       return res.status(400).json({ success: false, message: 'Invalid type' });
     }

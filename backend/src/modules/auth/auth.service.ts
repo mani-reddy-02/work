@@ -7,7 +7,7 @@ import { BusinessType, Role } from '@prisma/client';
 import { resolveCoordinatesForLocation } from '../../utils/geo';
 import { storageService } from '../../services/storage.service';
 import { AuditLogger } from '../../utils/auditLogger';
-import { validateUploadedDocument } from '../../utils/fileSigning';
+import { parsePrivateFileReference, validateUploadedDocument } from '../../utils/fileSigning';
 import { buildPhoneVariants, syncUserPhoneIfAvailable } from '../../utils/phone';
 
 const DOC_TITLES: Record<string, string> = {
@@ -431,7 +431,7 @@ export class AuthService {
         });
       }
 
-      // 3. Create Admin User
+      // 3. Create Admin User (explicit select excludes passwordHash)
       const user = await prisma.user.create({
         data: {
           name: admin.adminName || payload.account.name,
@@ -441,6 +441,18 @@ export class AuthService {
           role: bType === BusinessType.LABORATORY ? Role.LAB_ADMIN : Role.HOSPITAL_ADMIN,
           designation: admin.adminRole || (bType === BusinessType.LABORATORY ? 'Lab Administrator' : 'Hospital Administrator'),
           hospitalId: hospital.id,
+        },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          phone: true,
+          role: true,
+          designation: true,
+          hospitalId: true,
+          active: true,
+          createdAt: true,
+          updatedAt: true,
         },
       });
 
@@ -470,6 +482,13 @@ export class AuthService {
               fileBuffer = Buffer.from(matches[2], 'base64');
             }
           } else if (docValue.startsWith('http://') || docValue.startsWith('https://') || docValue.startsWith('/uploads/')) {
+            // Prevent unauthenticated registration from attaching foreign private bucket paths (signed-URL oracle)
+            if (parsePrivateFileReference(docValue)) {
+              throw new Error(`Invalid verification document (${key}): upload the file directly instead of referencing a private path.`);
+            }
+            if (!docValue.startsWith('https://')) {
+              throw new Error(`Invalid verification document (${key}): external URLs must use HTTPS.`);
+            }
             await prisma.hospitalVerification.create({
               data: {
                 hospitalId: hospital.id,
@@ -677,7 +696,6 @@ export class AuthService {
 
     return {
       message: result.message || 'OTP sent successfully to your WhatsApp number',
-      phone: cleanTargetPhone,
       maskedPhone,
       cooldownSeconds: result.cooldownSeconds || 60,
     };

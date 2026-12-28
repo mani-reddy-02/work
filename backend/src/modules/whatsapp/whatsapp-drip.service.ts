@@ -112,32 +112,58 @@ export class WhatsAppDripService {
         },
       });
 
+      // Batch-fetch all booked user IDs and prior drip logs (eliminates 4xN N+1 queries)
+      const patientIds = patients.map((p) => p.id);
+      const patientPhones = Array.from(
+        new Set(
+          patients
+            .map((p) => (p.phone ? WhatsAppClient.normalizePhone(p.phone) : ''))
+            .filter((ph) => ph.length >= 10)
+        )
+      );
+
+      if (patientIds.length === 0 || patientPhones.length === 0) {
+        return { checked: patients.length, sent: 0 };
+      }
+
+      const [opUsers, labUsers, nursingUsers, allDripLogs] = await Promise.all([
+        prisma.oPBooking.findMany({ where: { patientId: { in: patientIds } }, select: { patientId: true }, distinct: ['patientId'] }),
+        prisma.labBooking.findMany({ where: { patientId: { in: patientIds } }, select: { patientId: true }, distinct: ['patientId'] }),
+        prisma.homeNursingBooking.findMany({ where: { userId: { in: patientIds } }, select: { userId: true }, distinct: ['userId'] }),
+        prisma.whatsAppMessageLog.findMany({
+          where: {
+            recipient: { in: patientPhones },
+            messageType: { startsWith: 'ONBOARDING_DRIP_' },
+            deliveryStatus: { not: 'FAILED' },
+          },
+          orderBy: { createdAt: 'desc' },
+        }),
+      ]);
+
+      const activeBookingUsers = new Set<string>([
+        ...opUsers.map((u) => u.patientId).filter(Boolean) as string[],
+        ...labUsers.map((u) => u.patientId).filter(Boolean) as string[],
+        ...nursingUsers.map((u) => u.userId).filter(Boolean) as string[],
+      ]);
+
+      const dripLogsByPhone = new Map<string, typeof allDripLogs>();
+      for (const log of allDripLogs) {
+        const list = dripLogsByPhone.get(log.recipient) || [];
+        list.push(log);
+        dripLogsByPhone.set(log.recipient, list);
+      }
+
       for (const patient of patients) {
         if (!patient.phone) continue;
         const cleanPhone = WhatsAppClient.normalizePhone(patient.phone);
         if (cleanPhone.length < 10) continue;
 
-        // Check if user has booked ANY service (OP, Video, Lab, Nursing)
-        const [opCount, labCount, nursingCount] = await Promise.all([
-          prisma.oPBooking.count({ where: { patientId: patient.id } }),
-          prisma.labBooking.count({ where: { patientId: patient.id } }),
-          prisma.homeNursingBooking.count({ where: { userId: patient.id } }),
-        ]);
-
-        if (opCount > 0 || labCount > 0 || nursingCount > 0) {
+        if (activeBookingUsers.has(patient.id)) {
           // User is active / has booked at least one service. Skip drip campaign.
           continue;
         }
 
-        // Fetch sent drip logs for this user
-        const sentLogs = await prisma.whatsAppMessageLog.findMany({
-          where: {
-            recipient: cleanPhone,
-            messageType: { startsWith: 'ONBOARDING_DRIP_' },
-            deliveryStatus: { not: 'FAILED' },
-          },
-          orderBy: { createdAt: 'desc' },
-        });
+        const sentLogs = dripLogsByPhone.get(cleanPhone) || [];
 
         const totalSent = sentLogs.length;
         const latestDrip = sentLogs[0];

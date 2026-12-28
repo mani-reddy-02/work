@@ -110,6 +110,10 @@ export function UploadReport() {
 
   const handleUpload = async () => {
     if (!selectedOrder) return
+    if (!selectedFile) {
+      toast('Please select a report file before uploading.', 'error')
+      return
+    }
     setIsUploading(true)
     setUploadProgress(0)
     try {

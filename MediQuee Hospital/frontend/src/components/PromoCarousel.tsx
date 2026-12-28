@@ -122,8 +122,9 @@ export function PromoCarousel({ module }: { module?: string } = {}) {
   useEffect(() => {
     let moduleName = module || 'HOSPITAL';
     if (!module) {
-      if (user?.role === 'doctor') moduleName = 'DOCTOR';
-      else if (user?.role === 'lab') moduleName = 'LABS';
+      const normalizedRole = String(user?.role || '').toUpperCase();
+      if (normalizedRole === 'DOCTOR') moduleName = 'DOCTOR';
+      else if (normalizedRole === 'LAB_ADMIN' || normalizedRole === 'LAB') moduleName = 'LABS';
     }
 
     fetch(`${API_BASE_URL}/home-posters?module=${moduleName}`)

@@ -5,6 +5,20 @@ const ServiceDetails = () => {
   const navigate = useNavigate();
   const { id } = useParams();
 
+  // Map service route params cleanly to their live discovery flows
+  const serviceRouteMap: Record<string, string> = {
+    'hospital-op': '/specialties?type=hospital-op',
+    'doctor': '/specialties?type=doctor',
+    'consultation': '/specialties?type=doctor',
+    'nursing': '/services/home-nursing',
+    'home-nursing': '/services/home-nursing',
+    'lab': '/services/lab-tests',
+    'lab-tests': '/services/lab-tests',
+    'sample': '/services/home-sample',
+    'home-sample': '/services/home-sample',
+    'insurance': '/services/insurance',
+  };
+
   // Create a mapping for dynamic titles based on URL param
   const serviceTitles: Record<string, string> = {
     'hospital-op': 'Hospital OP Booking',
@@ -63,7 +77,7 @@ const ServiceDetails = () => {
           </div>
 
           <button 
-            onClick={() => navigate(id === 'hospital-op' ? '/specialties?type=hospital-op' : '/specialties?type=doctor')}
+            onClick={() => navigate(serviceRouteMap[id || ''] || '/specialties?type=doctor')}
             className="w-full py-4 flex items-center justify-center gap-2 text-primary font-semibold hover:underline mt-2 cursor-pointer text-sm sm:text-base"
           >
             View All Providers <ChevronRight className="w-4 h-4" />

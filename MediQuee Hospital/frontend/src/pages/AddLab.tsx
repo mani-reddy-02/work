@@ -65,7 +65,7 @@ export function AddLab() {
       licenseValidUntil: "",
       email: "",
       password: "",
-      phone: "8331045500",
+      phone: "",
     }
   });
 

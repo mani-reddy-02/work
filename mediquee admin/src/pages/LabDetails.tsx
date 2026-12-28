@@ -272,7 +272,7 @@ const LabDetails: React.FC = () => {
             <div>
               <span className="text-slate-400 block font-medium">Rating</span>
               <span className="text-slate-800 font-semibold">
-                ★ {lab.rating || '4.8'} / 5.0
+                {lab.rating ? `★ ${lab.rating} / 5.0` : 'No ratings yet'}
               </span>
             </div>
           </div>

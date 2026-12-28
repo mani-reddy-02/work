@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import {
   Loader2,
   AlertCircle,
@@ -97,6 +97,7 @@ const HospitalSkylineBg = () => (
 
 export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { loginWithWhatsAppOtp, sendWhatsAppOtp, register } = useAuth();
 
   const [step, setStep] = useState<AuthStep>('phone');
@@ -171,7 +172,12 @@ export default function Login() {
 
     if (res.exists) {
       setShowSuccess(true);
-      setTimeout(() => navigate('/'), 600);
+      const fromState = (location.state as { from?: { pathname?: string; search?: string } } | null)?.from;
+      const safeTarget =
+        fromState?.pathname && fromState.pathname.startsWith('/') && !fromState.pathname.startsWith('//')
+          ? `${fromState.pathname}${fromState.search || ''}`
+          : '/';
+      setTimeout(() => navigate(safeTarget, { replace: true }), 600);
     } else {
       setStep('details');
     }
@@ -314,11 +320,10 @@ export default function Login() {
           <form onSubmit={handleSendOtp} className="space-y-3.5">
             <div>
               <div
-                className={`flex items-center w-full rounded-2xl bg-white px-4 py-3.5 shadow-[0_6px_20px_rgba(15,23,42,0.06)] border transition-all ${
-                  errors.phone
-                    ? 'border-red-300 ring-2 ring-red-500/15'
-                    : 'border-white focus-within:border-[#0B66C3] focus-within:ring-2 focus-within:ring-blue-500/20'
-                }`}
+                className={`flex items-center w-full rounded-2xl bg-white px-4 py-3.5 shadow-[0_6px_20px_rgba(15,23,42,0.06)] border transition-all ${errors.phone
+                  ? 'border-red-300 ring-2 ring-red-500/15'
+                  : 'border-white focus-within:border-[#0B66C3] focus-within:ring-2 focus-within:ring-blue-500/20'
+                  }`}
               >
                 <div className="flex items-center gap-2 pr-3 border-r border-slate-200 shrink-0 select-none">
                   <IndiaFlagIcon />
@@ -348,11 +353,10 @@ export default function Login() {
             <button
               type="submit"
               disabled={isLoading || !isPhoneReady}
-              className={`w-full py-3.5 rounded-2xl font-bold text-base text-white shadow-[0_8px_22px_rgba(11,115,190,0.28)] transition-all flex items-center justify-center gap-2 ${
-                isPhoneReady
-                  ? 'bg-gradient-to-r from-[#0A5EC2] via-[#0B7CC0] to-[#08B388] hover:brightness-105 cursor-pointer'
-                  : 'bg-gradient-to-r from-[#0A5EC2]/70 via-[#0B7CC0]/70 to-[#08B388]/70 cursor-not-allowed'
-              }`}
+              className={`w-full py-3.5 rounded-2xl font-bold text-base text-white shadow-[0_8px_22px_rgba(11,115,190,0.28)] transition-all flex items-center justify-center gap-2 ${isPhoneReady
+                ? 'bg-gradient-to-r from-[#0A5EC2] via-[#0B7CC0] to-[#08B388] hover:brightness-105 cursor-pointer'
+                : 'bg-gradient-to-r from-[#0A5EC2]/70 via-[#0B7CC0]/70 to-[#08B388]/70 cursor-not-allowed'
+                }`}
             >
               {isLoading ? (
                 <>
@@ -407,11 +411,10 @@ export default function Login() {
             <button
               type="submit"
               disabled={isLoading || otp.trim().length < 4}
-              className={`w-full py-3.5 rounded-2xl font-bold text-base text-white shadow-[0_8px_22px_rgba(11,115,190,0.28)] transition-all flex items-center justify-center gap-2 ${
-                otp.trim().length >= 4
-                  ? 'bg-gradient-to-r from-[#0A5EC2] via-[#0B7CC0] to-[#08B388] hover:brightness-105 cursor-pointer'
-                  : 'bg-gradient-to-r from-[#0A5EC2]/70 via-[#0B7CC0]/70 to-[#08B388]/70 cursor-not-allowed'
-              }`}
+              className={`w-full py-3.5 rounded-2xl font-bold text-base text-white shadow-[0_8px_22px_rgba(11,115,190,0.28)] transition-all flex items-center justify-center gap-2 ${otp.trim().length >= 4
+                ? 'bg-gradient-to-r from-[#0A5EC2] via-[#0B7CC0] to-[#08B388] hover:brightness-105 cursor-pointer'
+                : 'bg-gradient-to-r from-[#0A5EC2]/70 via-[#0B7CC0]/70 to-[#08B388]/70 cursor-not-allowed'
+                }`}
             >
               {isLoading ? (
                 <>
@@ -439,9 +442,8 @@ export default function Login() {
                 type="button"
                 disabled={otpTimer > 0 || isLoading}
                 onClick={() => handleSendOtp()}
-                className={`inline-flex items-center gap-1 font-semibold ${
-                  otpTimer > 0 ? 'text-slate-400 cursor-not-allowed' : 'text-[#0B5CC4] hover:underline cursor-pointer'
-                }`}
+                className={`inline-flex items-center gap-1 font-semibold ${otpTimer > 0 ? 'text-slate-400 cursor-not-allowed' : 'text-[#0B5CC4] hover:underline cursor-pointer'
+                  }`}
               >
                 <RotateCw className="w-3.5 h-3.5" />
                 {otpTimer > 0 ? `Resend OTP in ${otpTimer}s` : 'Resend OTP'}
@@ -539,11 +541,10 @@ export default function Login() {
                         key={g.value}
                         type="button"
                         onClick={() => setPersonalData({ ...personalData, gender: g.value })}
-                        className={`py-2.5 px-2 rounded-xl border text-xs font-bold flex flex-col items-center gap-1 transition-all cursor-pointer ${
-                          active
-                            ? 'border-[#0B5CC4] bg-[#EEF5FF] text-[#0B5CC4]'
-                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                        }`}
+                        className={`py-2.5 px-2 rounded-xl border text-xs font-bold flex flex-col items-center gap-1 transition-all cursor-pointer ${active
+                          ? 'border-[#0B5CC4] bg-[#EEF5FF] text-[#0B5CC4]'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
                       >
                         <span className="text-base">{g.icon}</span>
                         <span>{g.value}</span>

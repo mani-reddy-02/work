@@ -54,7 +54,7 @@ export const notificationsApi = {
   markAllAsRead: async (token: string): Promise<boolean> => {
     try {
       const res = await fetch(`${API_BASE_URL}/notifications/read-all`, {
-        method: 'PATCH',
+        method: 'POST',
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await res.json();

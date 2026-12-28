@@ -442,8 +442,22 @@ public class HospitalPortalActivity extends ComponentActivity {
     }
 
     private void openExternalUri(Uri uri) {
+        if (uri == null || uri.getScheme() == null) {
+            return;
+        }
+        String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+        boolean isAllowedScheme = "https".equals(scheme)
+                || "http".equals(scheme)
+                || "tel".equals(scheme)
+                || "mailto".equals(scheme)
+                || "geo".equals(scheme)
+                || "upi".equals(scheme)
+                || "whatsapp".equals(scheme);
+        if (!isAllowedScheme) {
+            return;
+        }
         try {
-            Intent intent = "tel".equalsIgnoreCase(uri.getScheme())
+            Intent intent = "tel".equals(scheme)
                     ? new Intent(Intent.ACTION_DIAL, uri)
                     : new Intent(Intent.ACTION_VIEW, uri);
             startActivity(intent);

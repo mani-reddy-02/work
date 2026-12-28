@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import path from 'path';
 import fs from 'fs';
 import jwt from 'jsonwebtoken';
+import { prisma } from '../../config/prisma';
 import { StorageBucket, storageService } from '../../services/storage.service';
 import { SUPABASE_URL } from '../../config/supabase';
 import { env } from '../../config/env';
@@ -59,13 +60,18 @@ function isTrustedRedirectUrl(rawUrl: string): boolean {
   }
 }
 
-function hasValidBearerJwt(req: Request): boolean {
+async function hasValidBearerJwt(req: Request): Promise<boolean> {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith('Bearer ')) return false;
   const token = authHeader.split(' ')[1];
   try {
     const decoded = jwt.verify(token, env.JWT_SECRET) as { userId?: string };
-    return Boolean(decoded?.userId);
+    if (!decoded?.userId) return false;
+    const user = await prisma.user.findUnique({
+      where: { id: decoded.userId },
+      select: { active: true },
+    });
+    return Boolean(user?.active);
   } catch {
     return false;
   }
@@ -185,7 +191,7 @@ export const universalFileProxy = async (req: Request, res: Response) => {
       if (!isTrustedRedirectUrl(rawUrl)) {
         return res.status(403).json({ success: false, message: 'Forbidden: Untrusted external file URL' });
       }
-      if (!hasValidBearerJwt(req)) {
+      if (!(await hasValidBearerJwt(req))) {
         return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Authentication required' } });
       }
       return res.redirect(302, rawUrl);

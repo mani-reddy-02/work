@@ -24,6 +24,7 @@ export function RoleProtectedRoute({ children, allowedRoles }: Props) {
 
   if (!role || !allowedRoles.includes(role)) {
     // Redirect to the user's correct dashboard
+    if (role === 'admin') return <Navigate to="/dashboard" replace />
     if (role === 'lab') return <Navigate to="/lab" replace />
     if (role === 'doctor') return <Navigate to="/doctor" replace />
     if (role === 'nurse') return <Navigate to="/nurse" replace />

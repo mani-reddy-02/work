@@ -53,6 +53,7 @@ public class MediQueeWebViewActivity extends ComponentActivity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
 
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
@@ -71,11 +72,27 @@ public class MediQueeWebViewActivity extends ComponentActivity {
                         return false;
                     }
                 }
+                if (scheme == null) {
+                    return true;
+                }
+                String lowerScheme = scheme.toLowerCase(java.util.Locale.ROOT);
+                boolean isSafeExternal = "https".equals(lowerScheme)
+                        || "http".equals(lowerScheme)
+                        || "tel".equals(lowerScheme)
+                        || "mailto".equals(lowerScheme)
+                        || "geo".equals(lowerScheme)
+                        || "upi".equals(lowerScheme);
+                if (!isSafeExternal) {
+                    return true;
+                }
                 try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                    Intent external = "tel".equals(lowerScheme)
+                            ? new Intent(Intent.ACTION_DIAL, uri)
+                            : new Intent(Intent.ACTION_VIEW, uri);
+                    startActivity(external);
                     return true;
                 } catch (Exception ignored) {
-                    return false;
+                    return true;
                 }
             }
         });

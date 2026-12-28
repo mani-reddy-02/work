@@ -328,7 +328,7 @@ const PendingVerifications: React.FC = () => {
 
       {allRequests.length > 5 && (
         <div className="mt-6 text-center">
-          <Link to="/admin/verifications" className="text-blue-600 font-medium hover:underline text-sm inline-flex items-center">
+          <Link to="/admin/verification" className="text-blue-600 font-medium hover:underline text-sm inline-flex items-center">
             View All Pending Requests ({allRequests.length})
           </Link>
         </div>

@@ -9,11 +9,11 @@ import { isPayAtHospitalMethod } from '../../utils/paymentMode';
 
 export type PaymentGatewayType = 'payu' | 'razorpay';
 
-export type ServiceType = 
-  | 'OP_BOOKING' 
-  | 'VIDEO_CONSULTATION' 
-  | 'LAB_BOOKING' 
-  | 'HOME_SAMPLE' 
+export type ServiceType =
+  | 'OP_BOOKING'
+  | 'VIDEO_CONSULTATION'
+  | 'LAB_BOOKING'
+  | 'HOME_SAMPLE'
   | 'HOME_NURSING';
 
 export interface CreateOrderParams {
@@ -222,7 +222,7 @@ export class PaymentsService {
           include: { items: true, hospital: true }
         });
         if (!booking) throw new Error(`Lab booking #${bookingId} not found`);
-        
+
         if (booking.totalAmount > 0) {
           amountInINR = booking.totalAmount;
         } else {
@@ -347,7 +347,7 @@ export class PaymentsService {
     });
 
     // Independently calculate exact amount from DB
-    const { amountInINR, amountInPaise, hospitalId, description } = 
+    const { amountInINR, amountInPaise, hospitalId, description } =
       await this.calculateAuthoritativeAmount(serviceType, bookingId);
 
     const razorpay = getRazorpayClient();
@@ -437,8 +437,8 @@ export class PaymentsService {
    *    and fires hospital/patient notifications + WhatsApp once.
    */
   static async confirmBookingAfterPayment(
-    serviceType: ServiceType, 
-    bookingId: string, 
+    serviceType: ServiceType,
+    bookingId: string,
     paymentDetails: { paymentId?: string; orderId?: string; method?: string; amount?: number }
   ) {
     const { paymentId, orderId, method } = paymentDetails;
@@ -741,12 +741,51 @@ export class PaymentsService {
       });
     }
 
+    // Bind transaction strictly to expected booking, service type, and owner before signature/state mutation
+    const existingTx = await prisma.paymentTransaction.findUnique({
+      where: { orderId },
+    });
+    if (!existingTx) {
+      const err: any = new Error('Payment transaction not found for this order.');
+      err.statusCode = 404;
+      throw err;
+    }
+    if (existingTx.bookingId !== bookingId || existingTx.serviceType !== serviceType) {
+      const err: any = new Error('Payment transaction does not match the specified booking.');
+      err.statusCode = 403;
+      throw err;
+    }
+    if (userId && userRole !== 'SUPER_ADMIN' && existingTx.userId && existingTx.userId !== userId) {
+      const err: any = new Error('Payment transaction does not belong to this user.');
+      err.statusCode = 403;
+      throw err;
+    }
+    if (existingTx.status === 'PAID') {
+      if (existingTx.paymentId && existingTx.paymentId !== paymentId) {
+        const err: any = new Error('Order has already been paid with a different payment reference.');
+        err.statusCode = 409;
+        throw err;
+      }
+      const booking = await this.confirmBookingAfterPayment(serviceType, bookingId, {
+        paymentId: existingTx.paymentId || paymentId,
+        orderId,
+        method: existingTx.method || 'RAZORPAY_CHECKOUT',
+        amount: existingTx.amount,
+      });
+      return {
+        success: true,
+        alreadyPaid: true,
+        transaction: existingTx,
+        booking,
+      };
+    }
+
     // Cryptographic signature verification
     const isValid = this.verifySignature(orderId, paymentId, signature);
     if (!isValid) {
-      // Record failed transaction attempt
+      // Record failed transaction attempt only if not already paid
       await prisma.paymentTransaction.updateMany({
-        where: { orderId },
+        where: { orderId, status: { not: 'PAID' } },
         data: {
           status: 'FAILED',
           failureReason: 'Cryptographic signature mismatch'
@@ -755,15 +794,24 @@ export class PaymentsService {
       throw new Error('Invalid payment signature. Verification failed.');
     }
 
-    // Update transaction to PAID
-    const transaction = await prisma.paymentTransaction.update({
-      where: { orderId },
+    // Atomic conditional update to PAID (prevents replay/race double confirmation)
+    const updateRes = await prisma.paymentTransaction.updateMany({
+      where: { orderId, bookingId, serviceType, status: { not: 'PAID' } },
       data: {
         paymentId,
         signature,
         status: 'PAID',
         method: 'RAZORPAY_CHECKOUT'
       }
+    });
+    if (updateRes.count === 0) {
+      const err: any = new Error('Payment transaction could not be finalized (already processed).');
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const transaction = await prisma.paymentTransaction.findUniqueOrThrow({
+      where: { orderId },
     });
 
     // Confirm booking
@@ -1042,6 +1090,7 @@ export class PaymentsService {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: body.toString(),
+        signal: AbortSignal.timeout(15000),
       });
 
       if (!res.ok) {
@@ -1355,11 +1404,16 @@ export class PaymentsService {
       }
     } else {
       const s2s = await this.verifyPayuServerTransaction(txnid);
-      if (!s2s.verified && (rawStatus === 'success' || rawStatus === 'captured')) {
+      if (!s2s.verified) {
         throw new Error(s2s.error || 'PayU S2S transaction verification failed');
       }
       if (s2s.amount !== undefined) {
         verifiedAmount = s2s.amount;
+      }
+      // Reject forged status claims that contradict authoritative S2S state
+      const s2sStatus = String(s2s.status || '').trim().toLowerCase();
+      if (s2sStatus && rawStatus && s2sStatus !== rawStatus && !(s2sStatus === 'captured' && rawStatus === 'success')) {
+        throw new Error(`PayU webhook status mismatch: payload=${rawStatus}, verified=${s2sStatus}`);
       }
     }
 
@@ -1539,6 +1593,11 @@ export class PaymentsService {
           throw err;
         }
         assertHospitalAccess(existing.hospitalId, existing.status);
+        if (existing.paymentMethod && !isPayAtHospitalMethod(existing.paymentMethod)) {
+          const err: any = new Error('Only Pay at Hospital / counter bookings can be marked collected manually.');
+          err.statusCode = 400;
+          throw err;
+        }
 
         const updated = await prisma.oPBooking.update({
           where: { id: bookingId },
@@ -1569,6 +1628,11 @@ export class PaymentsService {
           throw err;
         }
         assertHospitalAccess(existing.hospitalId, existing.status);
+        if (existing.paymentMethod && !isPayAtHospitalMethod(existing.paymentMethod)) {
+          const err: any = new Error('Only Pay at Hospital / counter bookings can be marked collected manually.');
+          err.statusCode = 400;
+          throw err;
+        }
 
         const updated = await prisma.labBooking.update({
           where: { id: bookingId },
@@ -1600,6 +1664,11 @@ export class PaymentsService {
           throw err;
         }
         assertHospitalAccess(existing.hospitalId, existing.status);
+        if (existing.paymentMethod && !isPayAtHospitalMethod(existing.paymentMethod)) {
+          const err: any = new Error('Only Pay at Hospital / counter bookings can be marked collected manually.');
+          err.statusCode = 400;
+          throw err;
+        }
 
         const updated = await prisma.homeNursingBooking.update({
           where: { id: bookingId },

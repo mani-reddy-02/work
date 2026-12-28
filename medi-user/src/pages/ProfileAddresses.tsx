@@ -17,6 +17,7 @@ export default function ProfileAddresses() {
   const { profile, updateProfile } = useProfile();
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [isAdding, setIsAdding] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [newAddress, setNewAddress] = useState<Partial<Address>>({ type: 'Home' });
 
   useEffect(() => {
@@ -44,9 +45,12 @@ export default function ProfileAddresses() {
 
   const handleSave = async () => {
     if (newAddress.street && newAddress.city) {
-      const newAddresses = [...addresses, { ...newAddress, id: Date.now().toString() } as Address];
+      const newAddresses = editingId
+        ? addresses.map(a => a.id === editingId ? ({ ...a, ...newAddress, id: editingId } as Address) : a)
+        : [...addresses, { ...newAddress, id: Date.now().toString() } as Address];
       setAddresses(newAddresses);
       setIsAdding(false);
+      setEditingId(null);
       setNewAddress({ type: 'Home' });
       await updateProfile({ address: JSON.stringify(newAddresses) });
     }
@@ -88,7 +92,15 @@ export default function ProfileAddresses() {
                       {address.city}, {address.state} {address.pincode}
                     </p>
                     <div className="flex items-center gap-4 flex-wrap">
-                      <button className="text-xs sm:text-sm font-semibold text-blue-600 flex items-center gap-1 hover:text-blue-700 cursor-pointer">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingId(address.id);
+                          setNewAddress(address);
+                          setIsAdding(true);
+                        }}
+                        className="text-xs sm:text-sm font-semibold text-blue-600 flex items-center gap-1 hover:text-blue-700 cursor-pointer"
+                      >
                         <Edit2 className="w-4 h-4" /> Edit
                       </button>
                       <button 
@@ -185,7 +197,7 @@ export default function ProfileAddresses() {
 
             <div className="flex flex-col sm:flex-row gap-3 pt-4">
               <button 
-                onClick={() => setIsAdding(false)}
+                onClick={() => { setIsAdding(false); setEditingId(null); setNewAddress({ type: 'Home' }); }}
                 className="flex-1 py-3.5 bg-slate-100 text-slate-700 font-bold rounded-xl hover:bg-slate-200 transition-colors cursor-pointer text-sm sm:text-base"
               >
                 Cancel

@@ -16,6 +16,7 @@ async function main() {
     { name: 'RolePermission', isQuoted: true },
     { name: 'User', isQuoted: true },
     { name: '_prisma_migrations', isQuoted: true },
+    { name: 'call_logs', isQuoted: false },
     { name: 'diseases', isQuoted: false },
     { name: 'doctor_lab_orders', isQuoted: false },
     { name: 'doctor_schedules', isQuoted: false },
@@ -36,6 +37,8 @@ async function main() {
     { name: 'nursing_services', isQuoted: false },
     { name: 'patient_reports', isQuoted: false },
     { name: 'patient_vitals', isQuoted: false },
+    { name: 'payment_transactions', isQuoted: false },
+    { name: 'payment_webhook_logs', isQuoted: false },
     { name: 'payout_records', isQuoted: false },
     { name: 'platform_lab_departments', isQuoted: false },
     { name: 'platform_lab_tests', isQuoted: false },
@@ -161,14 +164,8 @@ async function main() {
   // 5. Create Scoped Policies for User Profiles & Healthcare Transactions
   console.log('\n6. Creating secure user-scoped policies for patients & healthcare data...');
 
-  // User table
+  // User table — never expose passwordHash/email/phone/licenseDocumentUrl to anon via PostgREST
   try {
-    await prisma.$executeRawUnsafe(`
-      CREATE POLICY "public_read_practitioners" ON public."User"
-      FOR SELECT
-      TO anon, authenticated
-      USING (role IN ('DOCTOR', 'NURSE'));
-    `);
     await prisma.$executeRawUnsafe(`
       CREATE POLICY "users_read_own_profile" ON public."User"
       FOR SELECT
@@ -233,10 +230,15 @@ async function main() {
       USING (auth.uid()::text = "patientId");
     `);
     await prisma.$executeRawUnsafe(`
-      CREATE POLICY "authenticated_read_lab_items" ON public.lab_booking_items
+      CREATE POLICY "patient_read_own_lab_items" ON public.lab_booking_items
       FOR SELECT
       TO authenticated
-      USING (true);
+      USING (
+        EXISTS (
+          SELECT 1 FROM public.lab_bookings b
+          WHERE b.id = "bookingId" AND b."patientId" = auth.uid()::text
+        )
+      );
     `);
     console.log('  ✓ lab_bookings & items policies created');
   } catch (err: any) {
@@ -269,32 +271,48 @@ async function main() {
     console.error('  ✗ Error on patient_vitals:', err.message);
   }
 
-  // prescriptions & items
+  // prescriptions & items — strictly scoped to booking patient
   try {
     await prisma.$executeRawUnsafe(`
-      CREATE POLICY "authenticated_read_prescriptions" ON public.prescriptions
+      CREATE POLICY "patient_read_own_prescriptions" ON public.prescriptions
       FOR SELECT
       TO authenticated
-      USING (true);
+      USING (
+        EXISTS (
+          SELECT 1 FROM public."OPBooking" b
+          WHERE b.id = "bookingId" AND b."patientId" = auth.uid()::text
+        )
+      );
     `);
     await prisma.$executeRawUnsafe(`
-      CREATE POLICY "authenticated_read_prescription_items" ON public.prescription_items
+      CREATE POLICY "patient_read_own_prescription_items" ON public.prescription_items
       FOR SELECT
       TO authenticated
-      USING (true);
+      USING (
+        EXISTS (
+          SELECT 1 FROM public.prescriptions p
+          JOIN public."OPBooking" b ON b.id = p."bookingId"
+          WHERE p.id = "prescriptionId" AND b."patientId" = auth.uid()::text
+        )
+      );
     `);
     console.log('  ✓ prescriptions & items policies created');
   } catch (err: any) {
     console.error('  ✗ Error on prescriptions:', err.message);
   }
 
-  // video_consultations
+  // video_consultations — strictly scoped to booking patient
   try {
     await prisma.$executeRawUnsafe(`
-      CREATE POLICY "authenticated_read_video_consultations" ON public.video_consultations
+      CREATE POLICY "patient_read_own_video_consultations" ON public.video_consultations
       FOR SELECT
       TO authenticated
-      USING (true);
+      USING (
+        EXISTS (
+          SELECT 1 FROM public."OPBooking" b
+          WHERE b.id = "bookingId" AND b."patientId" = auth.uid()::text
+        )
+      );
     `);
     console.log('  ✓ video_consultations policy created');
   } catch (err: any) {
@@ -362,11 +380,12 @@ async function main() {
       USING (true)
       WITH CHECK (true);
     `);
+    // Uploads to private buckets (reports, licenses, attachments) must go through the backend service_role API only
     await prisma.$executeRawUnsafe(`
-      CREATE POLICY "authenticated_upload_objects" ON storage.objects
+      CREATE POLICY "authenticated_upload_own_avatar" ON storage.objects
       FOR INSERT
       TO authenticated
-      WITH CHECK (bucket_id IN ('reports', 'licenses', 'avatars', 'attachments'));
+      WITH CHECK (bucket_id = 'avatars' AND (storage.foldername(name))[1] = auth.uid()::text);
     `);
     console.log('  ✓ Storage bucket & object policies created');
   } catch (err: any) {

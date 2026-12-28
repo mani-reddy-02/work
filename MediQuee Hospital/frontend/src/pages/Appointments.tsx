@@ -23,20 +23,8 @@ import {
 export function Appointments() {
   const { role } = useAuth();
   const { toast } = useToast();
-
-  // Non-admin roles should be routed to their dedicated appointment/consultation workspaces
-  if (role === 'doctor') {
-    return <Navigate to="/doctor/ops" replace />;
-  }
-  if (role === 'receptionist') {
-    return <Navigate to="/receptionist/appointments" replace />;
-  }
-  if (role === 'nurse') {
-    return <Navigate to="/nurse/visits" replace />;
-  }
-  if (role === 'lab') {
-    return <Navigate to="/lab/orders" replace />;
-  }
+  const isNonAdminRole =
+    role === 'doctor' || role === 'receptionist' || role === 'nurse' || role === 'lab';
 
   const { t } = useTranslation();
   const location = useLocation();
@@ -239,6 +227,7 @@ export function Appointments() {
   const lastFetchRef = useRef<number>(0);
 
   useEffect(() => {
+    if (isNonAdminRole) return;
     fetchBookings(selectedDate);
     lastFetchRef.current = Date.now();
 
@@ -271,7 +260,21 @@ export function Appointments() {
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [selectedDate, fetchBookings]);
+  }, [selectedDate, fetchBookings, isNonAdminRole]);
+
+  // Non-admin roles should be routed to their dedicated appointment/consultation workspaces
+  if (role === 'doctor') {
+    return <Navigate to="/doctor/ops" replace />;
+  }
+  if (role === 'receptionist') {
+    return <Navigate to="/receptionist/appointments" replace />;
+  }
+  if (role === 'nurse') {
+    return <Navigate to="/nurse/visits" replace />;
+  }
+  if (role === 'lab') {
+    return <Navigate to="/lab/orders" replace />;
+  }
 
   const uniqueDoctors = Array.from(new Set(appointmentsList.map(a => a.doctor).filter(Boolean)));
 

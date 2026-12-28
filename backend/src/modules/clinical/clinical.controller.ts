@@ -167,14 +167,27 @@ export const recordConsultation = async (req: Request, res: Response, next: Next
         });
       }
 
-      // 3. Create Doctor Lab Orders if requested
+      // 3. Create Doctor Lab Orders if requested (verify every labTestId belongs to this hospital)
       if (labTestIds && Array.isArray(labTestIds) && labTestIds.length > 0) {
+        const uniqueTestIds = Array.from(new Set(labTestIds.map((t: any) => String(t))));
+        const validTests = await tx.labTest.findMany({
+          where: { id: { in: uniqueTestIds }, hospitalId },
+          select: { id: true },
+        });
+        if (validTests.length !== uniqueTestIds.length) {
+          throw {
+            status: 400,
+            code: 'INVALID_LAB_TEST',
+            message: 'One or more selected lab tests do not belong to this hospital.',
+          };
+        }
+
         await tx.doctorLabOrder.deleteMany({
           where: { bookingId }
         });
 
         await tx.doctorLabOrder.createMany({
-          data: labTestIds.map((testId: string) => ({
+          data: uniqueTestIds.map((testId: string) => ({
             bookingId,
             testId,
             doctorId

@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { Role } from '@prisma/client';
 import { buildPhoneVariants, isSamePhoneNumber } from '../../utils/phone';
 import { processAvatarUpload } from '../../utils/iconUpload';
+import { parsePrivateFileReference } from '../../utils/fileSigning';
 import { storageService, type StorageBucket } from '../../services/storage.service';
 
 const fallbackLanguageStore = new Map<string, 'en' | 'te'>();
@@ -205,11 +206,27 @@ export const updateMe = async (req: Request, res: Response, next: NextFunction) 
     // Check if phone number is being changed; if so, require verified WhatsApp OTP
     const currentUser = await prisma.user.findUnique({
       where: { id: userId },
-      select: { phone: true, role: true },
+      select: { phone: true, role: true, licenseDocumentUrl: true },
     });
 
     if (!currentUser) {
       return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    // Block attaching foreign private file references to profile (prevents signed-URL oracle)
+    if (
+      typeof licenseDocumentUrl === 'string' &&
+      licenseDocumentUrl.trim() &&
+      licenseDocumentUrl !== currentUser.licenseDocumentUrl &&
+      parsePrivateFileReference(licenseDocumentUrl)
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: 'INVALID_DOCUMENT_URL',
+          message: 'Please upload license documents via the authorized upload endpoint.',
+        },
+      });
     }
 
     const canEditClinicalFields = ['DOCTOR', 'NURSE', 'HOSPITAL_ADMIN', 'SUPER_ADMIN'].includes(currentUser.role);

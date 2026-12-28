@@ -1068,8 +1068,16 @@ const Settings: React.FC = () => {
       {activeTab === 'system' && (
         <form onSubmit={handleSavePlatformSettings} className="space-y-6">
           {settingsFeedback && (
-            <div className="p-4 rounded-xl flex items-center gap-3 text-sm bg-emerald-50 text-emerald-800 border border-emerald-200 animate-fadeIn">
-              <CheckCircle2 size={18} className="shrink-0 text-emerald-600" />
+            <div className={`p-4 rounded-xl flex items-center gap-3 text-sm border animate-fadeIn ${
+              settingsFeedback.type === 'error'
+                ? 'bg-red-50 text-red-800 border-red-200'
+                : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+            }`}>
+              {settingsFeedback.type === 'error' ? (
+                <AlertCircle size={18} className="shrink-0 text-red-600" />
+              ) : (
+                <CheckCircle2 size={18} className="shrink-0 text-emerald-600" />
+              )}
               <span>{settingsFeedback.message}</span>
             </div>
           )}

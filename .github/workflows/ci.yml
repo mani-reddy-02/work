@@ -1,0 +1,81 @@
+name: MediQuee CI Quality Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm run build
+      - run: npm run test:security:offline
+        env:
+          JWT_SECRET: ci-offline-test-secret-minimum-32-characters-long
+          NODE_ENV: test
+      - run: npx ts-node --transpile-only src/__tests__/phase1-security-remediation.test.ts
+        env:
+          JWT_SECRET: ci-offline-test-secret-minimum-32-characters-long
+          NODE_ENV: test
+
+  medi-user:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: medi-user
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: medi-user/package-lock.json
+      - run: npm ci
+      - run: npx oxlint --quiet
+      - run: npm run build
+      - run: npm run test
+
+  hospital-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: MediQuee Hospital/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: MediQuee Hospital/frontend/package-lock.json
+      - run: npm ci
+      - run: npx oxlint --quiet
+      - run: npm run build
+
+  super-admin:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mediquee admin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mediquee admin/package-lock.json
+      - run: npm ci
+      - run: npx oxlint --quiet
+      - run: npm run build

@@ -111,10 +111,22 @@ export function QueueScreen() {
               }).length} Patients
             </span>
             <div className="flex gap-2">
-              <button className="w-8 h-8 rounded-full bg-surface border border-border flex items-center justify-center text-muted">
+              <button
+                type="button"
+                onClick={() => navigate('/receptionist/appointments')}
+                title="Search & filter appointments"
+                aria-label="Search and filter appointments"
+                className="w-8 h-8 rounded-full bg-surface border border-border flex items-center justify-center text-muted hover:text-primary hover:border-primary/40 transition-colors"
+              >
                 <Search className="w-4 h-4" />
               </button>
-              <button className="w-8 h-8 rounded-full bg-surface border border-border flex items-center justify-center text-muted">
+              <button
+                type="button"
+                onClick={() => refreshQueue()}
+                title="Refresh queue"
+                aria-label="Refresh queue"
+                className="w-8 h-8 rounded-full bg-surface border border-border flex items-center justify-center text-muted hover:text-primary hover:border-primary/40 transition-colors"
+              >
                 <Filter className="w-4 h-4" />
               </button>
             </div>

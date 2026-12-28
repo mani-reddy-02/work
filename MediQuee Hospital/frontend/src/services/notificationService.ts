@@ -37,7 +37,7 @@ export function playNotificationChime() {
 
     const ctx = new AudioContextClass();
     if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+      ctx.resume().catch(() => { });
     }
 
     const now = ctx.currentTime;
@@ -207,7 +207,7 @@ export const notificationApi = {
     onHandshake?: (data: { unreadCount: number }) => void
   ): () => void {
     const token = getHospitalToken();
-    if (!token) return () => {};
+    if (!token) return () => { };
 
     let eventSource: EventSource | null = null;
     let closed = false;
@@ -236,7 +236,7 @@ export const notificationApi = {
             showDesktopNotification(data.title, data.message, {
               id: data.id,
               type: data.type,
-              url: data.type === 'appointment' ? '#/appointments' : '#/notifications'
+              url: data.type === 'appointment' ? `${import.meta.env.BASE_URL}appointments` : `${import.meta.env.BASE_URL}notifications`
             });
 
             onMessage(data);

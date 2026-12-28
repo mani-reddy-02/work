@@ -547,12 +547,18 @@ export const createNursingBooking = async (req: Request, res: Response, next: Ne
       });
     }
 
-    // 2. Validate Hospital exists
+    // 2. Validate Hospital exists and is approved
     const hospital = await prisma.hospital.findUnique({ where: { id: hospitalId } });
     if (!hospital) {
       return res.status(404).json({
         success: false,
         error: { code: 'NOT_FOUND', message: 'Selected hospital was not found' },
+      });
+    }
+    if (hospital.verificationStatus !== 'APPROVED' && hospital.verificationStatus !== 'VERIFIED') {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'Bookings are only allowed for verified hospitals.' },
       });
     }
 

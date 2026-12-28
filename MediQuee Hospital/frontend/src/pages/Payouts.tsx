@@ -831,16 +831,10 @@ export function Payouts() {
                               </a>
                             ))
                           ) : (
-                            <button
-                              onClick={() => {
-                                window.open(`https://mediquee.com/receipts/${s.settlementNumber || s.id}.pdf`, '_blank');
-                              }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-semibold shadow-xs transition-colors"
-                            >
-                              <Receipt className="w-3.5 h-3.5 text-emerald-600" />
-                              <span>bank_transfer_receipt_{batchRef.slice(-6).toLowerCase()}.pdf</span>
-                              <ExternalLink className="w-3 h-3 opacity-60" />
-                            </button>
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-50 text-slate-500 border border-slate-200 rounded-lg text-[11px] font-medium">
+                              <Receipt className="w-3.5 h-3.5 text-slate-400" />
+                              <span>No receipt uploaded yet</span>
+                            </span>
                           )}
                         </div>
                       </div>

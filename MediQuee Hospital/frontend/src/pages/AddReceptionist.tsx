@@ -57,6 +57,12 @@ export function AddReceptionist() {
     if (step !== 3) return;
     setIsSubmitting(true);
     try {
+      const parsedExp = Number.parseInt(String(data.experience || ''), 10);
+      const bioParts = [
+        data.languagesSpoken ? `Languages: ${data.languagesSpoken.trim()}` : '',
+        data.shiftTiming ? `Shift: ${data.shiftTiming.trim()}` : '',
+      ].filter(Boolean);
+
       await adminApi.createStaff({
         name: data.fullName.trim(),
         email: data.email.trim(),
@@ -64,7 +70,9 @@ export function AddReceptionist() {
         phone: data.mobile.trim(),
         avatar: photoPreview || undefined,
         role: 'RECEPTIONIST',
-        designation: data.qualification // Store rich info in designation for now
+        designation: data.qualification,
+        experienceYears: Number.isFinite(parsedExp) && parsedExp >= 0 ? parsedExp : undefined,
+        bio: bioParts.length > 0 ? bioParts.join(' | ') : undefined,
       });
       setShowSuccess(true);
     } catch (error) {

@@ -7,7 +7,7 @@ import fs from 'fs';
 import { sendNotification } from '../notifications/notifications.service';
 import { calculateHaversineDistanceKm, formatDistanceText, parseGeoParams, getEffectiveCoordinates } from '../../utils/geo';
 import { storageService } from '../../services/storage.service';
-import { validateUploadedDocument, signPrivateFileUrl } from '../../utils/fileSigning';
+import { parsePrivateFileReference, validateUploadedDocument, signPrivateFileUrl } from '../../utils/fileSigning';
 import { enforceHospitalAccess } from '../../utils/tenantAuth';
 
 export const getLaboratories = async (req: Request, res: Response, next: NextFunction) => {
@@ -339,7 +339,7 @@ export const getLaboratories = async (req: Request, res: Response, next: NextFun
 export const getLaboratoryById = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = req.params.id as string;
-    
+
     // First try finding in Hospital table
     let hospitalLab = await prisma.hospital.findFirst({
       where: {
@@ -441,7 +441,7 @@ export const getLaboratoryById = async (req: Request, res: Response, next: NextF
       orderBy: { platformTest: { name: 'asc' } }
     });
 
-    const minPrice = offerings.length > 0 
+    const minPrice = offerings.length > 0
       ? Math.min(...offerings.map(o => o.price))
       : 149;
 
@@ -457,8 +457,8 @@ export const getLaboratoryById = async (req: Request, res: Response, next: NextF
       status: hospitalLab ? 'Active' : (labRecord?.status || 'Active'),
       verificationStatus: baseRecord.verificationStatus || 'APPROVED',
       isVerified: (baseRecord.verificationStatus || 'APPROVED') === 'APPROVED' || baseRecord.verificationStatus === 'VERIFIED',
-      cancellationReason: baseRecord.cancellationReason || null,
-      cancelledAt: baseRecord.cancelledAt ? baseRecord.cancelledAt.toISOString() : null,
+      cancellationReason: (req as any).user?.role === Role.SUPER_ADMIN ? (baseRecord.cancellationReason || null) : null,
+      cancelledAt: (req as any).user?.role === Role.SUPER_ADMIN && baseRecord.cancelledAt ? baseRecord.cancelledAt.toISOString() : null,
       registrationNumber: null,
       establishedYear: hospitalLab?.establishedYear || null,
       labLicenseNumber: null,
@@ -482,7 +482,7 @@ export const getLaboratoryById = async (req: Request, res: Response, next: NextF
       location: [hospitalLab?.area, hospitalLab?.city || labRecord?.city, hospitalLab?.state || labRecord?.state].filter(Boolean).join(', ') || 'India',
       address: [hospitalLab?.addressLine1 || labRecord?.address, hospitalLab?.city || labRecord?.city].filter(Boolean).join(', ') || 'India',
       services: hospitalLab?.services || ['lab_tests', 'diagnostics'],
-      hospitalShare: hospitalLab?.hospitalShare ?? (labRecord?.hospital?.hospitalShare ?? 80),
+      hospitalShare: (req as any).user?.role === Role.SUPER_ADMIN ? (hospitalLab?.hospitalShare ?? (labRecord?.hospital?.hospitalShare ?? 80)) : null,
       createdAt: baseRecord.createdAt ? baseRecord.createdAt.toISOString() : new Date().toISOString(),
       updatedAt: baseRecord.updatedAt ? baseRecord.updatedAt.toISOString() : new Date().toISOString(),
       rating: labRecord?.rating ?? hospitalLab?.rating ?? null,
@@ -829,7 +829,7 @@ export const getLaboratoryAvailability = async (req: Request, res: Response, nex
     const availableDates = [];
     let targetDate = null;
     const now = new Date();
-    
+
     // Parse target date if provided
     if (dateQuery) {
       const parts = dateQuery.split('-');
@@ -842,35 +842,35 @@ export const getLaboratoryAvailability = async (req: Request, res: Response, nex
       const d = new Date(now);
       d.setDate(now.getDate() + i);
       const dateStr = `${d.getFullYear()}-${(d.getMonth() + 1).toString().padStart(2, '0')}-${d.getDate().toString().padStart(2, '0')}`;
-      
+
       let label = '';
       if (i === 0) label = `Today, ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
       else if (i === 1) label = `Tomorrow, ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
       else label = `${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`;
-      
+
       availableDates.push({ date: dateStr, label });
-      
+
       if (!targetDate && availableDates.length === 1) {
-         targetDate = new Date(d); // default to first date
+        targetDate = new Date(d); // default to first date
       }
     }
 
     let slots: any[] = [];
-    
+
     if (targetDate) {
       const dayName = targetDate.toLocaleDateString('en-US', { weekday: 'long' });
       const schedule = schedules.find(s => s.dayOfWeek.toLowerCase() === dayName.toLowerCase());
-      
+
       if (schedule && schedule.isAvailable) {
         // Physical Lab Slots
         let currentMinutes = 0;
         const [startH, startM] = (schedule.startTime || '09:00').split(':').map(Number);
         const [endH, endM] = (schedule.endTime || '17:00').split(':').map(Number);
-        
+
         currentMinutes = startH * 60 + startM;
         const endMinutes = endH * 60 + endM;
         const duration = schedule.slotDurationMinutes || 30;
-        
+
         while (currentMinutes + duration <= endMinutes) {
           const h = Math.floor(currentMinutes / 60);
           const m = currentMinutes % 60;
@@ -1205,7 +1205,7 @@ export const getMyLaboratoryProfile = async (req: Request, res: Response, next: 
         labType: lab.type,
         status: 'Active',
         verificationStatus: 'VERIFIED',
-        
+
         // Owner / In-charge
         inChargeName: user?.name || 'Lab In-Charge',
         ownerName: user?.name || 'Lab In-Charge',
@@ -1214,7 +1214,7 @@ export const getMyLaboratoryProfile = async (req: Request, res: Response, next: 
         designation: user?.designation || 'Lab In-Charge / Pathologist',
         roleBadge: 'DIAGNOSTIC LAB',
         verificationBadge: 'Verified & Active',
-        
+
         // Contact details
         contactPhone: lab.contactPhone || hospital.contactPhone || user?.phone || '',
         contactEmail: lab.email || hospital.contactEmail || user?.email || '',
@@ -1317,6 +1317,17 @@ export const updateMyLaboratoryProfile = async (req: Request, res: Response, nex
 
     // 3. Update or create Lab record
     let lab = await prisma.lab.findFirst({ where: { hospitalId } });
+    if (
+      typeof labLicenseDocumentUrl === 'string' &&
+      labLicenseDocumentUrl.trim() &&
+      labLicenseDocumentUrl.trim() !== lab?.labLicenseDocumentUrl &&
+      parsePrivateFileReference(labLicenseDocumentUrl.trim())
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: 'Please upload the lab license document via the authorized upload endpoint.',
+      });
+    }
     if (lab) {
       lab = await prisma.lab.update({
         where: { id: lab.id },

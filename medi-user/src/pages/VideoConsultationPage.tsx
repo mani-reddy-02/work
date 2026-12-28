@@ -490,14 +490,10 @@ const VideoConsultationPage: React.FC = () => {
             <AlertCircle className="w-8 h-8" />
           </div>
           <div>
-            <h2 className="text-xl font-bold text-slate-800">LiveKit Cloud Setup Required</h2>
-            <p className="text-xs text-slate-500 mt-2 leading-relaxed">{configError}</p>
-          </div>
-          <div className="bg-slate-50 p-4 rounded-2xl text-left border border-slate-200 space-y-1.5 text-xs text-slate-600">
-            <p className="font-semibold text-slate-700">Required Backend Environment Variables:</p>
-            <code className="block font-mono text-[11px] text-blue-600">LIVEKIT_URL=wss://...</code>
-            <code className="block font-mono text-[11px] text-blue-600">LIVEKIT_API_KEY=...</code>
-            <code className="block font-mono text-[11px] text-blue-600">LIVEKIT_API_SECRET=...</code>
+            <h2 className="text-xl font-bold text-slate-800">Video Consultation Temporarily Unavailable</h2>
+            <p className="text-xs text-slate-500 mt-2 leading-relaxed">
+              Our video calling service is currently undergoing maintenance. Please try again shortly or contact MediQuee support at 8331045500.
+            </p>
           </div>
           <button
             onClick={() => navigate(`/booking/${bookingId}`)}
