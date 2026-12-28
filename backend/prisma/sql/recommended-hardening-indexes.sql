@@ -49,7 +49,7 @@ CREATE INDEX IF NOT EXISTS idx_hospital_verification_hospital_id ON public."Hosp
 CREATE INDEX IF NOT EXISTS idx_nursing_offerings_service_id ON public.nursing_service_offerings ("serviceId");
 CREATE INDEX IF NOT EXISTS idx_role_permission_permission_id ON public."RolePermission" ("permissionId");
 CREATE INDEX IF NOT EXISTS idx_platform_condition_specialty_id ON public."PlatformCondition" ("specialtyId");
-CREATE INDEX IF NOT EXISTS idx_platform_lab_test_dept_id ON public."PlatformLabTest" ("departmentId");
+CREATE INDEX IF NOT EXISTS idx_platform_lab_test_dept_id ON public.platform_lab_tests ("departmentId");
 CREATE INDEX IF NOT EXISTS idx_lab_tests_platform_test_id ON public.lab_tests ("platformTestId");
 CREATE INDEX IF NOT EXISTS idx_department_specialty_id ON public."Department" ("specialtyId");
 CREATE INDEX IF NOT EXISTS idx_department_platform_lab_dept_id ON public."Department" ("platformLabDepartmentId");

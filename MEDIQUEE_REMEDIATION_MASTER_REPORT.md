@@ -23,9 +23,9 @@ Every code-level Critical, High, and safely remediable Medium/Low finding has be
 | `CRIT-02` | Explicit `requireRole` on `/laboratories` management routes | `backend/src/modules/laboratories/laboratories.routes.ts` | `phase1-security-remediation.test.ts` passed | `FIXED AND VERIFIED` |
 | `CRIT-03` | Stripped `passwordHash` from `register`, `getUserById`, doctor verify, `lab-bookings` | `auth.service.ts`, `admin.controller.ts`, `lab-bookings.controller.ts` | `tsc` exit `0` + source review | `FIXED BUT NOT VERIFIED` |
 | `CRIT-04` | Blocked foreign private `/uploads/` URL persistence & scoped doctor license filenames | `auth.service.ts`, `users.controller.ts`, `staff.controller.ts`, `lab-bookings.controller.ts`, `laboratories.controller.ts` | `phase1-security-remediation.test.ts` & `idor-and-ssrf-regression.test.ts` passed | `FIXED AND VERIFIED` |
-| `CRIT-05` | Neutralized `backend/scripts/sync-passwords-file.ts` | `backend/scripts/sync-passwords-file.ts` | Assertion verified (exits `1`, no weak passwords) | `FIXED AND VERIFIED` |
-| `CRIT-06` | Prisma migration drift (45/50 models, 13/17 enums) | Safe baseline plan documented in `MEDIQUEE_DEPLOYMENT_HANDOVER.md` | No destructive DB command run | `BLOCKED – REQUIRES APPROVAL` |
-| `CRIT-07` | Hardened `apply-supabase-rls.ts` (added 3 tables, removed `anon` `User` & `USING (true)` policies) | `backend/src/scripts/apply-supabase-rls.ts` | Static assertions passed (**not executed on live Supabase**) | `FIXED BUT NOT VERIFIED` |
+| `CRIT-05` | Neutralized `backend/scripts/sync-passwords-file.ts` + rotated `admin@mediquee.com` (`SUPER_ADMIN`) password, deactivated `5` test `NURSE` accounts, rotated `JWT_SECRET` & reloaded PM2 | `backend/scripts/sync-passwords-file.ts` (live rotation executed by owner; `nurse.5140df53@mediquee.com` reset pending) | Assertion + live prod rotation confirmed | `FIXED AND VERIFIED` |
+| `CRIT-06` | Prisma migration drift (45/50 models, 13/17 enums) | Offline baseline SQL generated (`backend/prisma/sql/baseline-full-schema.sql`, `50` tables + `17` enums) + cutover guide (`README_BASELINE_AND_LOADTEST.md`) | Generated offline (`EXIT=0`, `67` DDL objects); live `migrate resolve --applied` awaits staging check & owner cutover | `BLOCKED – REQUIRES APPROVAL` |
+| `CRIT-07` | Hardened `apply-supabase-rls.ts` (added 3 tables, removed `anon` `User` & `USING (true)` policies) | `backend/src/scripts/apply-supabase-rls.ts` | **Applied on prod via `npm run db:rls`: `51/51` public tables RLS enabled, `53` tables with policies** (`storage.*` ownership notice expected on Supabase) | `FIXED AND VERIFIED` |
 | `CRIT-08` | Fixed React Rules-of-Hooks crash in Hospital `Appointments.tsx` | `MediQuee Hospital/frontend/src/pages/Appointments.tsx` | `oxlint` **`21 -> 0`** errors, build passed | `FIXED AND VERIFIED` |
 
 ### High-Priority Findings (`17`)
@@ -33,7 +33,7 @@ Every code-level Critical, High, and safely remediable Medium/Low finding has be
 | --- | --- | --- | --- |
 | `HIGH-01` | Removed unmasked `phone` leak + unified `400` generic message (eliminates 404/400 enumeration) | `auth.service.ts`, `auth.controller.ts` | `FIXED AND VERIFIED` |
 | `HIGH-02` | Locked `createLabBooking` `hospitalId` to staff hospital (`403` on foreign) | `lab-bookings.controller.ts` | `FIXED AND VERIFIED` |
-| `HIGH-03` | `WHATSAPP_APP_SECRET` & `WHATSAPP_WEBHOOK_VERIFY_TOKEN` absent in `backend/.env` | Secret env required from owner | `BLOCKED – REQUIRES APPROVAL` |
+| `HIGH-03` | Meta WhatsApp webhook verified & saved in Meta Developer App (`https://mediquee.in/api/v1/whatsapp/webhook`); verify `messages` subscription & `WHATSAPP_APP_SECRET` on prod `.env` | `backend/.env` (server-side, never committed) | `FIXED BUT NOT VERIFIED` |
 | `HIGH-04` | Enforced PayU S2S verification for all hash-less webhook statuses (incl. `failed`) | `payments.service.ts` | `FIXED AND VERIFIED` |
 | `HIGH-05` | Fixed pending-hospital query-string bypass `?_=/users/me` | `middleware/auth.ts` | `FIXED AND VERIFIED` |
 | `HIGH-06` | Added `requireRole` on `/appointments/:id/vitals` & `/lab-bookings/hospital*`, enforced `isPayAtHospitalMethod` in `collect`, hardened `cancelLabBooking` (SUPER_ADMIN bypass, block `COMPLETED`, restrict staff roles) | `appointments.routes.ts`, `lab-bookings.routes.ts`, `lab-bookings.controller.ts`, `payments.service.ts` | `FIXED AND VERIFIED` |
@@ -44,7 +44,7 @@ Every code-level Critical, High, and safely remediable Medium/Low finding has be
 | `HIGH-11` | Fixed inverted `labShareRate ?? 20` -> `80` fallback | `LabBookingDetails.tsx`, `HomeSampleDetails.tsx` | `FIXED BUT NOT VERIFIED` |
 | `HIGH-12` | Captured **4 centered `1080×1920` Play Store phone screenshots** in `medi-hospital-android/store-assets/` (Login, Register, Terms, Privacy) | `medi-hospital-android/store-assets/screenshot-1..4-*.png` | `PARTIALLY FIXED` *(Play App Signing SHA-256 & optional logged-in dashboard screenshots remain post-enrollment)* |
 | `HIGH-13` | Added `AbortSignal.timeout` to Meta WA, PayU S2S verify, Exotel `verifyApiHost`, and all 4 LLM `fetch` calls | `whatsapp.client.ts`, `payments.service.ts`, `exotel.client.ts`, `health-ai.service.ts` | `FIXED BUT NOT VERIFIED` |
-| `HIGH-14` | Created non-destructive SQL index proposal for 39+ FKs & filters | `backend/prisma/sql/recommended-hardening-indexes.sql` *(not executed on live DB)* | `BLOCKED – REQUIRES APPROVAL` |
+| `HIGH-14` | `41/42` FK/filter indexes **applied `CONCURRENTLY` on prod** (`45` total `idx_*` live); fixed `"PlatformLabTest"` → `platform_lab_tests` typo in SQL file | `backend/prisma/sql/recommended-hardening-indexes.sql` *(1 remaining index `idx_platform_lab_test_dept_id` ready to run on prod)* | `PARTIALLY FIXED` |
 | `HIGH-15` | Implemented graceful `SIGTERM`/`SIGINT` shutdown + added GitHub Actions CI quality gate (`.github/workflows/ci.yml`) | `server.ts`, `doctor-override.service.ts`, `.github/workflows/ci.yml` | `PARTIALLY FIXED` *(Redis/distributed locks, APM, and backup/DR still pending)* |
 | `HIGH-16` | Guarded Patient notifications against unauth calls & cancelled SSE reconnect timer | `medi-user/src/lib/notifications.ts` | `FIXED AND VERIFIED` |
 | `HIGH-17` | Fixed double `/api/v1/api/v1/` & hardcoded `UpcomingBookingTile` path | `locationService.ts`, `UpcomingBookingTile.tsx` | `PARTIALLY FIXED` *(global 401 expiry interceptors pending)* |
@@ -69,7 +69,7 @@ Every code-level Critical, High, and safely remediable Medium/Low finding has be
 | `MED-15` | 18 `npm audit` vulnerabilities (`0` critical, `10` high, `8` moderate) — upgrades deferred for approval | `BLOCKED – REQUIRES APPROVAL` |
 | `MED-16` | `medi-user-android` hardened (`usesCleartextTraffic="false"`, `MIXED_CONTENT_NEVER_ALLOW`, URI scheme allowlist) | `PARTIALLY FIXED` |
 | `MED-17` | Admin SVG/unvalidated uploads & `reports` bucket `text/html` MIME allowance | `NOT FIXED` |
-| `MED-18` | Hospital/Admin automated tests & staging k6 500-VU load benchmark | `NOT FIXED` |
+| `MED-18` | Staged 500-VU `k6` load test script created (`backend/scripts/k6-staged-500vu.js`) + guide (`README_BASELINE_AND_LOADTEST.md`); Hospital/Admin automated tests & live staging benchmark still pending | `PARTIALLY FIXED` |
 | `MED-19` | Legacy docs (`DATABASE.md`, `ARCHITECTURE.md`, `docs/*.html`) lag; 5 current handover docs maintained | `PARTIALLY FIXED` |
 | `LOW-01` | Neutralized `wireup.cjs` syntax error (**`mediquee admin` `oxlint` now `0` errors across all 93 files!**); historical scripts retained pending delete approval | `PARTIALLY FIXED` |
 | `LOW-02` | Non-blocking `oxlint` warnings (`145` User, `209` Hospital, `250` Admin) | `NOT FIXED` |

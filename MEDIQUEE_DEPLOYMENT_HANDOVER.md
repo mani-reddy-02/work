@@ -43,13 +43,15 @@
 - **Workflow:** `.github/workflows/ci.yml` (runs on Node 22: `npm ci`, `prisma generate`, production builds for `backend` + all 3 web apps, `oxlint --quiet` across all 3 frontends, `npm run test:security:offline`, `phase1-security-remediation.test.ts`, and `medi-user` Vitest suite).
 - *(Note: `HIGH-15` Redis-backed rate limits/locks, structured logging/APM, and automated backup verification remain pending.)*
 
-## 4. Safe Prisma Migration Baseline Plan (Manual Approval Required)
+## 4. Safe Prisma Migration Baseline Plan (`CRIT-06`)
 Currently `backend/prisma/migrations/` contains only 2 migrations (`init` = 4 tables, `add_call_logs` = 1 table) while `schema.prisma` has 50 models. **Do NOT run `prisma migrate reset`.**
-1. Export schema diff safely against an empty shadow DB:
-   `npx prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script > baseline.sql`
-2. Review `baseline.sql` carefully (incorporate `backend/prisma/sql/recommended-hardening-indexes.sql` covering 39+ unindexed FK/filter columns, and change `Settlement -> PayoutRecord` from `Cascade` to `Restrict` in a follow-up migration).
-3. On staging/production clone, verify schema matches, then baseline with `npx prisma migrate resolve --applied <baseline_folder>`.
-4. After staging verification, apply the hardened `backend/src/scripts/apply-supabase-rls.ts` script (covers `call_logs`, `payment_transactions`, `payment_webhook_logs` and drops broad `USING (true)` / `anon` `User` policies).
+- Full offline baseline SQL is ready at **`backend/prisma/sql/baseline-full-schema.sql`** (`53,349` bytes, `50` tables + `17` enums = `67` DDL objects, generated offline with `prisma migrate diff --from-empty`).
+- Complete step-by-step cutover instructions (`prisma migrate resolve --applied` on staging clone first) and the staged 500-VU `k6` load test runbook are documented in **`backend/prisma/sql/README_BASELINE_AND_LOADTEST.md`**.
+- **Live DB status (2026-12-28):**
+  - Hardened `apply-supabase-rls.ts` **applied** (`51/51` public tables RLS enabled, `53` tables with policies).
+  - `41/42` indexes from `recommended-hardening-indexes.sql` **applied `CONCURRENTLY`** (`45` total `idx_*` live); `"PlatformLabTest"` → `platform_lab_tests` typo fixed locally — run `idx_platform_lab_test_dept_id` on prod.
+  - `admin@mediquee.com` (`SUPER_ADMIN`) password rotated, `5` test `NURSE` accounts deactivated, and `JWT_SECRET` rotated (`pm2 reload --update-env`).
+- **Staged 500-VU Load Test:** Script ready at `backend/scripts/k6-staged-500vu.js` (read-only by default, refuses non-local targets unless `-e ALLOW_NON_LOCAL=true`, zero OTP/WhatsApp/payment/call/video triggers). *(Not yet executed — `k6` not installed locally.)*
 
 ## 5. Android Release Build Procedure
 Both keystores (`medi-user-android/keystore/` & `medi-hospital-android/keystore/`) and `keystore.properties` are local and gitignored — **transfer securely out-of-band**.
