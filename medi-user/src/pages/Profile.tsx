@@ -142,7 +142,7 @@ const Profile = () => {
                   className="w-full h-full"
                 />
               </div>
-              <button 
+              <button
                 type="button"
                 onClick={() => setShowAvatarPicker(true)}
                 className="absolute bottom-1 right-1 p-2 bg-white rounded-full text-blue-600 shadow-md hover:bg-slate-50 hover:scale-105 active:scale-95 transition-all cursor-pointer"

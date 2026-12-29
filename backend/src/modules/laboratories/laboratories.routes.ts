@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { 
-  getLaboratories, 
-  getLaboratoryById, 
-  getLaboratoryTests, 
-  createHospitalLab, 
+import {
+  getLaboratories,
+  getLaboratoryById,
+  getLaboratoryTests,
+  createHospitalLab,
   uploadLicenseCertificate,
   getLaboratoryAvailability,
   updateLaboratoryAvailability,
