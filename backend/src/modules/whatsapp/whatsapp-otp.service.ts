@@ -59,16 +59,18 @@ export class WhatsAppOtpService {
     const codeHash = this.hashOtp(otpCode);
     const expiresAt = new Date(Date.now() + this.OTP_EXPIRY_MS);
 
-    // Invalidate existing active OTPs for this phone
-    await prisma.whatsAppOtp.updateMany({
-      where: {
-        phone: cleanPhone,
-        verified: false,
-      },
-      data: {
-        verified: true,
-      },
-    });
+    // Only invalidate existing active OTPs if one was found (saves a DB round-trip on fresh requests)
+    if (latestActive) {
+      await prisma.whatsAppOtp.updateMany({
+        where: {
+          phone: cleanPhone,
+          verified: false,
+        },
+        data: {
+          verified: true,
+        },
+      });
+    }
 
     // Store securely as hash
     await prisma.whatsAppOtp.create({
@@ -83,14 +85,27 @@ export class WhatsAppOtpService {
       },
     });
 
-    // Prioritize approved crisp OTP layout (`mediquee_welcome_update`) by default unless overridden
-    // via META_WA_OTP_TEMPLATE_NAME / META_WA_TEMPLATE_NAME (e.g., an approved AUTHENTICATION template).
+    // Prioritize configured OTP template (recommended: UTILITY or AUTHENTICATION for instant delivery).
+    // Falls back cleanly without blocking on 15s × 3 retries or synchronous DB log writes.
+    const otpSendOpts = {
+      timeoutMs: 6000,
+      maxRetries: 0,
+      retryBaseDelayMs: 250,
+      asyncLog: true,
+    };
     const configuredTemplate = (env.META_WA_OTP_TEMPLATE_NAME || env.META_WA_TEMPLATE_NAME || '').trim();
     const authLanguage = (env.META_WA_TEMPLATE_LANGUAGE || 'en').trim() || 'en';
     const primaryTemplate = configuredTemplate || 'mediquee_welcome_update';
 
+    const sendTimedTemplate = async (params: Parameters<typeof WhatsAppClient.sendTemplateMessage>[0]) => {
+      const started = Date.now();
+      const res = await WhatsAppClient.sendTemplateMessage({ ...otpSendOpts, ...params });
+      console.log(`[WhatsApp OTP] template=${params.templateName} ok=${res.success} ms=${Date.now() - started}`);
+      return res;
+    };
+
     const sendAuthenticationTemplate = async (name: string, languageCode: string) => {
-      const firstTry = await WhatsAppClient.sendTemplateMessage({
+      const firstTry = await sendTimedTemplate({
         recipientPhone: cleanPhone,
         templateName: name,
         languageCode,
@@ -115,7 +130,7 @@ export class WhatsAppOtpService {
         firstTry.configured &&
         /\((132000|132012|131009)\)/.test(firstTry.error || '')
       ) {
-        return WhatsAppClient.sendTemplateMessage({
+        return sendTimedTemplate({
           recipientPhone: cleanPhone,
           templateName: name,
           languageCode,
@@ -133,7 +148,7 @@ export class WhatsAppOtpService {
     };
 
     const sendWelcomeUpdateOtp = () =>
-      WhatsAppClient.sendTemplateMessage({
+      sendTimedTemplate({
         recipientPhone: cleanPhone,
         templateName: 'mediquee_welcome_update',
         languageCode: 'en',
@@ -154,7 +169,7 @@ export class WhatsAppOtpService {
       });
 
     const sendServiceConfirmedOtp = () =>
-      WhatsAppClient.sendTemplateMessage({
+      sendTimedTemplate({
         recipientPhone: cleanPhone,
         templateName: 'mediquee_service_confirmed',
         languageCode: 'en',
@@ -180,7 +195,7 @@ export class WhatsAppOtpService {
       });
 
     const sendOpConfirmedOtp = () =>
-      WhatsAppClient.sendTemplateMessage({
+      sendTimedTemplate({
         recipientPhone: cleanPhone,
         templateName: 'op_appointment_confirmed',
         languageCode: 'en',
@@ -212,7 +227,7 @@ export class WhatsAppOtpService {
         return opRes;
       }
 
-      return WhatsAppClient.sendTemplateMessage({
+      return sendTimedTemplate({
         recipientPhone: cleanPhone,
         templateName: 'test_utility_template_check',
         languageCode: 'en_US',
@@ -235,7 +250,7 @@ export class WhatsAppOtpService {
         sendResult = await sendUtilityFallback();
       }
     } else if (primaryTemplate === 'test_utility_template_check') {
-      sendResult = await WhatsAppClient.sendTemplateMessage({
+      sendResult = await sendTimedTemplate({
         recipientPhone: cleanPhone,
         templateName: 'test_utility_template_check',
         languageCode: 'en_US',

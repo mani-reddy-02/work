@@ -83,26 +83,51 @@ export class WhatsAppClient {
     languageCode?: string;
     appointmentId?: string | null;
     messageType: string;
+    timeoutMs?: number;
+    maxRetries?: number;
+    retryBaseDelayMs?: number;
+    asyncLog?: boolean;
   }): Promise<WhatsAppSendResult> {
-    const { recipientPhone, templateName, components, languageCode = 'en', appointmentId, messageType } = params;
+    const {
+      recipientPhone,
+      templateName,
+      components,
+      languageCode = 'en',
+      appointmentId,
+      messageType,
+      timeoutMs = 15000,
+      maxRetries = 2,
+      retryBaseDelayMs = 1000,
+      asyncLog = false,
+    } = params;
     const cleanPhone = this.normalizePhone(recipientPhone);
     const config = this.getApiConfig();
+
+    const recordLog = (data: {
+      messageType: string;
+      recipient: string;
+      appointmentId: string | null;
+      providerMessageId?: string;
+      deliveryStatus: string;
+      errorDetails?: string;
+      attempts: number;
+    }) => {
+      const write = prisma.whatsAppMessageLog.create({ data }).catch(console.error);
+      return asyncLog ? Promise.resolve() : write;
+    };
 
     if (!config.isConfigured) {
       const errorMsg = 'Meta WhatsApp Cloud API is not configured. Missing WHATSAPP_ACCESS_TOKEN or WHATSAPP_PHONE_NUMBER_ID in environment.';
       console.warn(`[WhatsAppClient] Delivery aborted: ${errorMsg}`);
 
-      // Log failure in database
-      await prisma.whatsAppMessageLog.create({
-        data: {
-          messageType,
-          recipient: cleanPhone,
-          appointmentId: appointmentId || null,
-          deliveryStatus: 'FAILED',
-          errorDetails: 'Configuration missing: WHATSAPP_ACCESS_TOKEN or WHATSAPP_PHONE_NUMBER_ID not set',
-          attempts: 0,
-        },
-      }).catch(console.error);
+      await recordLog({
+        messageType,
+        recipient: cleanPhone,
+        appointmentId: appointmentId || null,
+        deliveryStatus: 'FAILED',
+        errorDetails: 'Configuration missing: WHATSAPP_ACCESS_TOKEN or WHATSAPP_PHONE_NUMBER_ID not set',
+        attempts: 0,
+      });
 
       return {
         success: false,
@@ -127,7 +152,6 @@ export class WhatsAppClient {
 
     const url = `https://graph.facebook.com/${config.apiVersion}/${config.phoneNumberId}/messages`;
     let attempt = 0;
-    const maxRetries = 2;
     let lastError = '';
     let providerMessageId: string | undefined;
 
@@ -141,7 +165,7 @@ export class WhatsAppClient {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(timeoutMs),
         });
 
         const resData = (await response.json()) as any;
@@ -149,16 +173,13 @@ export class WhatsAppClient {
         if (response.ok && resData.messages?.[0]?.id) {
           providerMessageId = resData.messages[0].id;
 
-          // Record successful dispatch
-          await prisma.whatsAppMessageLog.create({
-            data: {
-              messageType,
-              recipient: cleanPhone,
-              appointmentId: appointmentId || null,
-              providerMessageId,
-              deliveryStatus: 'SENT',
-              attempts: attempt,
-            },
+          await recordLog({
+            messageType,
+            recipient: cleanPhone,
+            appointmentId: appointmentId || null,
+            providerMessageId,
+            deliveryStatus: 'SENT',
+            attempts: attempt,
           });
 
           return {
@@ -169,7 +190,7 @@ export class WhatsAppClient {
         } else {
           const metaError = resData.error;
           lastError = metaError ? `Meta API Error (${metaError.code || response.status}): ${metaError.message}` : `HTTP ${response.status}`;
-          console.error(`[WhatsAppClient] Attempt ${attempt} failed:`, lastError);
+          console.error(`[WhatsAppClient] Attempt ${attempt} failed (${templateName}):`, lastError);
 
           // If client error (4xx) other than rate limit (429), don't retry
           if (response.status >= 400 && response.status < 500 && response.status !== 429) {
@@ -178,26 +199,23 @@ export class WhatsAppClient {
         }
       } catch (networkErr: any) {
         lastError = `Network error: ${networkErr.message}`;
-        console.error(`[WhatsAppClient] Attempt ${attempt} network error:`, lastError);
+        console.error(`[WhatsAppClient] Attempt ${attempt} network error (${templateName}):`, lastError);
       }
 
       // Backoff before retry if attempts remain
       if (attempt <= maxRetries) {
-        await new Promise((res) => setTimeout(res, attempt * 1000));
+        await new Promise((res) => setTimeout(res, attempt * retryBaseDelayMs));
       }
     }
 
-    // Log final failure in database
-    await prisma.whatsAppMessageLog.create({
-      data: {
-        messageType,
-        recipient: cleanPhone,
-        appointmentId: appointmentId || null,
-        deliveryStatus: 'FAILED',
-        errorDetails: lastError.slice(0, 500),
-        attempts: attempt,
-      },
-    }).catch(console.error);
+    await recordLog({
+      messageType,
+      recipient: cleanPhone,
+      appointmentId: appointmentId || null,
+      deliveryStatus: 'FAILED',
+      errorDetails: lastError.slice(0, 500),
+      attempts: attempt,
+    });
 
     return {
       success: false,
